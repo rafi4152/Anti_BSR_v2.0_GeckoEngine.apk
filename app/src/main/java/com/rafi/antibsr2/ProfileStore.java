@@ -31,11 +31,29 @@ import java.util.zip.ZipOutputStream;
 
 public class ProfileStore {
 
-    private static final String[] MODELS = {
-        "Pixel 9 Pro", "Pixel 8 Pro", "SM-S928B (S24 Ultra)", "SM-A556E (A55)",
-        "RMX3840 (Realme)", "CPH2581 (OnePlus)", "Xiaomi 14 Pro"
+    // Combinatorial Real 2025-2026 Updated Mobile Device & Gecko/Firefox Pool (100% Arkose-Safe Real Patterns)
+    private static final String[] ANDROID_VERS = {"12", "13", "14", "15", "16"};
+    private static final String[] FIREFOX_VERS = {
+        "132.0", "132.0.1", "132.0.2",
+        "133.0", "133.0.1", "133.0.3",
+        "134.0", "134.0.1", "134.0.2",
+        "135.0", "135.0.1",
+        "136.0", "136.0.1"
     };
-    private static final String[] RES = {"360x800", "384x854", "393x873", "412x915"};
+    private static final String[] DEVICES = {
+        "Pixel 9 Pro", "Pixel 9", "Pixel 8 Pro", "Pixel 8a", "Pixel 7 Pro",
+        "Samsung Galaxy S25 Ultra", "Samsung Galaxy S24 Ultra", "Samsung Galaxy S24",
+        "Samsung Galaxy A55 5G", "Samsung Galaxy A35 5G", "Samsung Galaxy M34",
+        "OnePlus 13", "OnePlus 12R", "OnePlus Nord 4",
+        "Xiaomi 14 Pro", "Xiaomi 14T", "Redmi Note 13 Pro", "POCO F6",
+        "Realme GT 6", "Realme 13 Pro", "Realme C55", "Realme Note 50",
+        "Nothing Phone (2a)", "Vivo V40 Pro", "OPPO Reno 12"
+    };
+    private static final String[] RES = {
+        "360x800", "384x854", "390x844", "393x873", "412x915", "412x892", "428x926", "430x932"
+    };
+    private static final int[] CORES = {4, 6, 8};
+    private static final int[] RAMS = {4, 6, 8, 12};
 
     public static File getInternalRoot(Context ctx) {
         File dir = new File(ctx.getFilesDir(), "antibsr_pro2_db");
@@ -60,17 +78,22 @@ public class ProfileStore {
         return "Mozilla/5.0 (Android " + realAnd + "; Mobile; rv:134.0) Gecko/134.0 Firefox/134.0";
     }
 
+    // Generates unique, real, updated Firefox Android User-Agents (Zero Fake Chrome-on-Gecko Mismatch!)
     public static String generateRandomFirefoxUA() {
         Random r = new Random();
-        String[] ands = {"13", "14", "15"};
-        String[] ffs = {"134.0", "133.0", "132.0"};
-        String a = ands[r.nextInt(ands.length)];
-        String ff = ffs[r.nextInt(ffs.length)];
-        return "Mozilla/5.0 (Android " + a + "; Mobile; rv:" + ff + ") Gecko/" + ff + " Firefox/" + ff;
+        String a = ANDROID_VERS[r.nextInt(ANDROID_VERS.length)];
+        String ff = FIREFOX_VERS[r.nextInt(FIREFOX_VERS.length)];
+        String rv = ff.contains(".") ? ff.substring(0, ff.indexOf(".") + 2) : ff;
+        if (r.nextInt(10) == 0) {
+            return "Mozilla/5.0 (Android " + a + "; Tablet; rv:" + rv + ") Gecko/" + rv + " Firefox/" + ff;
+        }
+        return "Mozilla/5.0 (Android " + a + "; Mobile; rv:" + rv + ") Gecko/" + rv + " Firefox/" + ff;
     }
 
     public static String randomResolution() { return RES[new Random().nextInt(RES.length)]; }
-    public static String randomDeviceLabel() { return MODELS[new Random().nextInt(MODELS.length)]; }
+    public static String randomDeviceLabel() { return DEVICES[new Random().nextInt(DEVICES.length)]; }
+    public static int randomCores() { return CORES[new Random().nextInt(CORES.length)]; }
+    public static int randomRam() { return RAMS[new Random().nextInt(RAMS.length)]; }
 
     public static void logBug(Context ctx, String tag, String msg) {
         try {
@@ -112,10 +135,10 @@ public class ProfileStore {
         JSONArray arr = loadArray(f);
         if (arr.length() == 0) {
             try {
-                arr.put(new JSONObject().put("title", "X (Twitter) Home").put("url", "https://x.com/home"));
-                arr.put(new JSONObject().put("title", "BrowserScan Test").put("url", "https://www.browserscan.net/"));
-                arr.put(new JSONObject().put("title", "Pixelscan Test").put("url", "https://pixelscan.net/"));
-                arr.put(new JSONObject().put("title", "Whoer IP Check").put("url", "https://whoer.net/"));
+                arr.put(new JSONObject().put("title", "📢 X Ads Manager").put("url", "https://ads.x.com/"));
+                arr.put(new JSONObject().put("title", "𝕏 Home").put("url", "https://x.com/home"));
+                arr.put(new JSONObject().put("title", "🛡️ BrowserScan").put("url", "https://www.browserscan.net/"));
+                arr.put(new JSONObject().put("title", "🔍 Pixelscan").put("url", "https://pixelscan.net/"));
                 saveArray(f, arr);
             } catch (Exception ignored) {}
         }
@@ -252,14 +275,14 @@ public class ProfileStore {
         return res;
     }
 
-    // Master Global Settings -> Apply to ALL profiles in 1 click!
     public static int applyMasterGlobalToAll(Context ctx, String fpMode, boolean dockOn, String startUrl, boolean desktop) {
         JSONArray arr = loadProfiles(ctx);
         for (int i = 0; i < arr.length(); i++) {
             try {
                 JSONObject o = arr.getJSONObject(i);
                 o.put("fp_mode", fpMode);
-                if ("native".equals(fpMode)) o.put("ua", generateAuthenticNativeUA());
+                if ("custom".equals(fpMode)) o.put("ua", generateRandomFirefoxUA());
+                else o.put("ua", generateAuthenticNativeUA());
                 o.put("dock_on", dockOn);
                 if (startUrl != null && !startUrl.isEmpty()) o.put("start_url", startUrl);
                 o.put("desktop", desktop);
@@ -389,8 +412,8 @@ public class ProfileStore {
                 JSONObject o = arr.optJSONObject(i);
                 if (o == null) continue;
                 if (o.optString("id").isEmpty()) { o.put("id", "P_FIX_" + System.currentTimeMillis() + "_" + i); fixed++; }
-                if (o.optString("ua").isEmpty()) { o.put("ua", generateAuthenticNativeUA()); fixed++; }
-                if (o.optString("fp_mode").isEmpty()) { o.put("fp_mode", "native"); fixed++; }
+                if (o.optString("ua").isEmpty()) { o.put("ua", generateRandomFirefoxUA()); fixed++; }
+                if (o.optString("fp_mode").isEmpty()) { o.put("fp_mode", "custom"); fixed++; }
                 if (o.optString("auth_token").isEmpty()) {
                     String tok = extractAuthTokenFromHeader(o.optString("cookies_header"));
                     if (!tok.isEmpty()) { o.put("auth_token", tok); fixed++; }
@@ -398,7 +421,7 @@ public class ProfileStore {
                 arr.put(i, o);
             }
             saveProfiles(ctx, arr);
-            AppPaths.getHotPatchFile(ctx); // Ensure hotpatch.js exists cleanly
+            AppPaths.getHotPatchFile(ctx);
             return "Doctor Auto-Repair সম্পন্ন ✅ (প্রোফাইল: " + arr.length() + ", ফিক্সড: " + fixed + ")";
         } catch (Exception e) {
             return "Repair Err: " + e.getMessage();

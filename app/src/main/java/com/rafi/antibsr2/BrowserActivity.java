@@ -22,6 +22,8 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.SoundEffectConstants;
+import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.webkit.URLUtil;
 import android.widget.Button;
@@ -73,16 +75,25 @@ public class BrowserActivity extends Activity {
     private String lastNetscapeCookies = "";
     private EditText activeCookieEditText = null;
     private boolean forceDarkLocal = false;
+    private long lastBackPressMs = 0L;
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
-    private Drawable rippleBox(String fill, String stroke, int rad) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(Color.parseColor(fill));
+    private void playClick(View v) {
+        if (sp != null && sp.getBoolean("ui_sound", true) && v != null) {
+            try { v.playSoundEffect(SoundEffectConstants.CLICK); } catch (Exception ignored) {}
+        }
+    }
+
+    private Drawable btn3DBox(String topHex, String botHex, String stroke, int rad) {
+        GradientDrawable g = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{ Color.parseColor(topHex), Color.parseColor(botHex) }
+        );
         g.setCornerRadius(dp(rad));
         if (stroke != null) g.setStroke(dp(1), Color.parseColor(stroke));
         if (Build.VERSION.SDK_INT >= 21) {
-            return new RippleDrawable(ColorStateList.valueOf(Color.parseColor("#44FFFFFF")), g, null);
+            return new RippleDrawable(ColorStateList.valueOf(Color.parseColor("#55FFFFFF")), g, null);
         }
         return g;
     }
@@ -122,14 +133,12 @@ public class BrowserActivity extends Activity {
         SessionManager.setPortMessageHandler(this::handleExtMessage);
         pushConfigToExt();
 
-        // Re-attach ALREADY RUNNING GoLogin-style session without restarting!
         activeSession = SessionManager.startOrGetSession(profile);
         if (activeSession.tabs.isEmpty()) {
             String startUrl = profile.optString("start_url", "https://x.com");
             if (startUrl.isEmpty()) startUrl = "https://x.com";
             createTab("Home", startUrl);
         } else {
-            // Re-bind delegates safely to this Activity instance
             for (GeckoSession s : activeSession.tabs) bindDelegates(s);
             switchTab(activeSession.activeTabIdx);
         }
@@ -148,7 +157,7 @@ public class BrowserActivity extends Activity {
             cfg.put("forceDark", forceDarkLocal);
             cfg.put("bookmarklets", ProfileStore.loadBookmarklets(getApplicationContext()));
             cfg.put("hotPatchCode", AppPaths.readHotPatchCode(getApplicationContext()));
-            SessionManager.postToExt(cfg);
+            SessionManager.setAndPostConfig(cfg);
         } catch (Exception ignored) {}
     }
 
@@ -201,14 +210,18 @@ public class BrowserActivity extends Activity {
                 if (activeCookieEditText != null) {
                     activeCookieEditText.setText(lastHeaderCookies.isEmpty() ? lastJsonCookies : lastHeaderCookies);
                 }
-                Toast.makeText(this, "Isolated Cookies Loaded (" + cnt + ") ✅", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, cnt > 0 ? ("🍪 " + cnt + "টি কুকি লোড হয়েছে ✅") : "⚠️ এই প্রোফাইলে কোনো X কুকি পাওয়া যায়নি!", Toast.LENGTH_SHORT).show();
             });
         } else if ("COOKIES_IMPORTED".equals(type)) {
             final int cnt = m.optInt("count", 0);
             safeUi(() -> {
-                Toast.makeText(this, cnt + "টি কুকি সেট হয়েছে! X খুলছে... ✅", Toast.LENGTH_SHORT).show();
-                if (activeSession != null && !activeSession.tabs.isEmpty()) {
-                    activeSession.tabs.get(activeSession.activeTabIdx).loadUri("https://x.com/home");
+                if (cnt > 0) {
+                    Toast.makeText(this, "🍪 " + cnt + "টি কুকি ইমপোর্ট সফল! X খুলছে... ✅", Toast.LENGTH_SHORT).show();
+                    if (activeSession != null && !activeSession.tabs.isEmpty()) {
+                        activeSession.tabs.get(activeSession.activeTabIdx).loadUri("https://x.com/home");
+                    }
+                } else {
+                    Toast.makeText(this, "⚠️ কুকি ফরম্যাট ভুল! auth_token বা JSON চেক করো।", Toast.LENGTH_LONG).show();
                 }
             });
         } else if ("DOWNLOAD_URL".equals(type)) {
@@ -216,12 +229,15 @@ public class BrowserActivity extends Activity {
             if (!u.isEmpty()) safeUi(() -> triggerSafeDownload(u));
         } else if ("HOTPATCH_ERR".equals(type)) {
             ProfileStore.logBug(getApplicationContext(), "HOTPATCH_ERR", m.optString("error"));
-            safeUi(() -> Toast.makeText(this, "⚠️ hotpatch.js এরর! অটো-হিল করে বিল্ট-ইন Dock চালু হয়েছে (bug_report.txt দেখো)", Toast.LENGTH_LONG).show());
+            safeUi(() -> Toast.makeText(this, "⚠️ hotpatch.js এরর! অটো-হিল চালু হয়েছে (bug_report.txt দেখো)", Toast.LENGTH_LONG).show());
+        } else if ("EXT_ERROR".equals(type)) {
+            ProfileStore.logBug(getApplicationContext(), "EXT_ERR", m.optString("error"));
         } else if ("BUG_SNAPSHOT".equals(type)) {
             ProfileStore.logBug(getApplicationContext(), "SNAPSHOT", profile.optString("name") + " | " + m.optString("url") + " | " + m.optString("note"));
         }
     }
 
+    // Playable MP4-Fixed Native DownloadManager!
     private void triggerSafeDownload(String url) {
         if (Build.VERSION.SDK_INT < 29 && Build.VERSION.SDK_INT >= 23 &&
             checkSelfPermission("android.permission.WRITE_EXTERNAL_STORAGE") != PackageManager.PERMISSION_GRANTED) {
@@ -231,15 +247,26 @@ public class BrowserActivity extends Activity {
         }
         try {
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
-            String fname = URLUtil.guessFileName(url, null, null);
+            boolean isMp4 = url.toLowerCase().contains(".mp4") || url.toLowerCase().contains("video.twimg.com");
+            String fname = URLUtil.guessFileName(url, null, isMp4 ? "video/mp4" : null);
+            if (isMp4 && !fname.toLowerCase().endsWith(".mp4")) {
+                fname = "AntiBSR_Video_" + System.currentTimeMillis() + ".mp4";
+            }
             req.setTitle(fname);
             req.setDescription("Anti BSR v2.0 Pro Download");
+            if (isMp4) req.setMimeType("video/mp4");
+            String ua = profile != null ? profile.optString("ua", ProfileStore.generateAuthenticNativeUA()) : ProfileStore.generateAuthenticNativeUA();
+            req.addRequestHeader("User-Agent", ua);
+            if (lastHeaderCookies != null && !lastHeaderCookies.isEmpty()) {
+                req.addRequestHeader("Cookie", lastHeaderCookies);
+            }
+            req.allowScanningByMediaScanner();
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, AppPaths.getDownloadSubDir(this) + "/" + fname);
             DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
             if (dm != null) {
                 dm.enqueue(req);
-                Toast.makeText(this, "📥 Downloading: " + fname, Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "📥 Downloading Playable File: " + fname, Toast.LENGTH_LONG).show();
             }
         } catch (Exception e) {
             Toast.makeText(this, "Download Err: " + e.getMessage(), Toast.LENGTH_SHORT).show();
@@ -273,21 +300,22 @@ public class BrowserActivity extends Activity {
         etUrl.setHintTextColor(Color.parseColor("#94A3B8"));
         etUrl.setTextSize(13); etUrl.setSingleLine(true);
         etUrl.setImeOptions(EditorInfo.IME_ACTION_GO);
-        etUrl.setBackground(rippleBox("#070B14", "#23324A", 11));
+        etUrl.setBackground(btn3DBox("#0B111E", "#070B14", "#23324A", 11));
         etUrl.setPadding(dp(11), dp(8), dp(11), dp(8));
         etUrl.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         Button bGo = new Button(this);
         bGo.setText("Go"); bGo.setTextColor(Color.BLACK); bGo.setTextSize(12); bGo.setTypeface(null, Typeface.BOLD);
-        bGo.setAllCaps(false); bGo.setMinHeight(0); bGo.setMinimumHeight(0); bGo.setPadding(dp(12), dp(8), dp(12), dp(8));
-        bGo.setBackground(rippleBox("#00E676", null, 11));
+        bGo.setAllCaps(false); bGo.setMinHeight(0); bGo.setMinimumHeight(0); bGo.setPadding(dp(13), dp(8), dp(13), dp(8));
+        bGo.setBackground(btn3DBox("#34FA92", "#00C853", "#00E676", 11));
+        if (Build.VERSION.SDK_INT >= 21) bGo.setElevation(dp(4));
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         glp.setMargins(dp(6), 0, dp(5), 0); bGo.setLayoutParams(glp);
 
         Button bMenu = new Button(this);
         bMenu.setText("⋮"); bMenu.setTextColor(Color.WHITE); bMenu.setTextSize(17);
         bMenu.setMinHeight(0); bMenu.setMinimumHeight(0); bMenu.setPadding(dp(10), dp(6), dp(10), dp(6));
-        bMenu.setBackground(rippleBox("#1E293B", "#334155", 11));
+        bMenu.setBackground(btn3DBox("#24344D", "#152033", "#334155", 11));
 
         urlRow.addView(etUrl); urlRow.addView(bGo); urlRow.addView(bMenu);
 
@@ -307,33 +335,32 @@ public class BrowserActivity extends Activity {
         geckoView = new GeckoView(this);
         geckoView.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Clean GoLogin + Via Style Bottom Control Bar
+        // 3D Glossy Bottom Control Bar with Sound Feedback
         LinearLayout bot = new LinearLayout(this);
         bot.setOrientation(LinearLayout.HORIZONTAL);
-        bot.setBackgroundColor(Color.parseColor("#101827"));
+        bot.setBackgroundColor(Color.parseColor("#0D1524"));
         bot.setPadding(dp(6), dp(7), dp(6), dp(8));
 
-        bot.addView(botBtn("◀", "#1A2333", Color.WHITE, v -> {
+        bot.addView(botBtn("◀", "#23324A", "#141E30", Color.WHITE, v -> {
             if (activeSession != null && !activeSession.tabs.isEmpty()) activeSession.tabs.get(activeSession.activeTabIdx).goBack();
         }));
-        bot.addView(botBtn("↻", "#1A2333", Color.WHITE, v -> {
-            pushConfigToExt(); // Reload hotpatch.js live on refresh!
+        bot.addView(botBtn("↻", "#23324A", "#141E30", Color.WHITE, v -> {
+            pushConfigToExt();
             if (activeSession != null && !activeSession.tabs.isEmpty()) activeSession.tabs.get(activeSession.activeTabIdx).reload();
         }));
-        bot.addView(botBtn("🏠 Home", "#1A2333", Color.parseColor("#00E676"), v -> minimizeToHomeKeepingRunning()));
-        bot.addView(botBtn("🍪 Vault", "#1A2333", Color.WHITE, v -> openIsolatedCookieVault("x")));
-        bot.addView(botBtn("🎭 UA", "#1A2333", Color.WHITE, v -> showQuickUaSwitcher()));
-        bot.addView(botBtn("■ Stop", "#9F1239", Color.WHITE, v -> stopAndExitProfile()));
+        bot.addView(botBtn("🏠 Home", "#1D362D", "#0F221C", Color.parseColor("#00E676"), v -> minimizeToHomeKeepingRunning()));
+        bot.addView(botBtn("🍪 Vault", "#23324A", "#141E30", Color.WHITE, v -> openIsolatedCookieVault("x")));
+        bot.addView(botBtn("🎭 UA", "#23324A", "#141E30", Color.WHITE, v -> showQuickUaSwitcher()));
+        bot.addView(botBtn("■ Stop", "#E11D48", "#9F1239", Color.WHITE, v -> stopAndExitProfile()));
 
         root.addView(top); root.addView(geckoView); root.addView(bot);
         setContentView(root);
 
-        bGo.setOnClickListener(v -> navigateSmart(etUrl.getText().toString().trim()));
+        bGo.setOnClickListener(v -> { playClick(v); navigateSmart(etUrl.getText().toString().trim()); });
         etUrl.setOnEditorActionListener((v, a, e) -> { bGo.performClick(); return true; });
-        bMenu.setOnClickListener(v -> showFullBrowserMenu());
+        bMenu.setOnClickListener(v -> { playClick(v); showFullBrowserMenu(); });
     }
 
-    // GoLogin-style Home: detaches view WITHOUT killing GeckoSession!
     private void minimizeToHomeKeepingRunning() {
         try { if (geckoView != null && geckoView.getSession() != null) geckoView.releaseSession(); } catch (Exception ignored) {}
         Intent i = new Intent(this, MainActivity.class);
@@ -348,25 +375,30 @@ public class BrowserActivity extends Activity {
         finish();
     }
 
-    private Button botBtn(String t, String bg, int txtColor, android.view.View.OnClickListener click) {
+    private Button botBtn(String t, String topHex, String botHex, int txtColor, android.view.View.OnClickListener click) {
         Button b = new Button(this);
         b.setText(t); b.setTextColor(txtColor); b.setTextSize(10.5f); b.setTypeface(null, Typeface.BOLD);
         b.setAllCaps(false); b.setMinHeight(0); b.setMinimumHeight(0);
         b.setPadding(dp(2), dp(9), dp(2), dp(9));
-        b.setBackground(rippleBox(bg, "#263449", 10));
+        b.setBackground(btn3DBox(topHex, botHex, "#2D3F5E", 10));
+        if (Build.VERSION.SDK_INT >= 21) b.setElevation(dp(3));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         lp.setMargins(dp(2), 0, dp(2), 0);
         b.setLayoutParams(lp);
-        b.setOnClickListener(click);
+        b.setOnClickListener(v -> { playClick(v); click.onClick(v); });
         return b;
     }
 
-    // Isolated Cookie Vault WITH Username, Password, Email, Auth Token on TOP!
     private void openIsolatedCookieVault(String scope) {
         pushConfigToExt();
-        try {
-            SessionManager.postToExt(new JSONObject().put("cmd", "EXPORT_COOKIES").put("scope", scope).put("profileId", profile.optString("id")));
-        } catch (Exception ignored) {}
+        if (!SessionManager.isPortReady()) {
+            Toast.makeText(this, "⏳ Cookie Engine কানেক্ট হচ্ছে... ১ সেকেন্ড পর আবার ট্যাপ করো!", Toast.LENGTH_SHORT).show();
+            SessionManager.getOrInitRuntime(this);
+        } else {
+            try {
+                SessionManager.postToExt(new JSONObject().put("cmd", "EXPORT_COOKIES").put("scope", scope).put("profileId", profile.optString("id")));
+            } catch (Exception ignored) {}
+        }
 
         ScrollView sv = new ScrollView(this);
         LinearLayout lay = new LinearLayout(this);
@@ -387,7 +419,7 @@ public class BrowserActivity extends Activity {
         row.setPadding(0, dp(6), 0, dp(4));
         Button bHdr = new Button(this); bHdr.setText("📋 Header"); bHdr.setAllCaps(false);
         Button bJsn = new Button(this); bJsn.setText("🍪 JSON"); bJsn.setAllCaps(false);
-        Button bCur = new Button(this); bCur.setText("🌐 Site"); bCur.setAllCaps(false);
+        Button bCur = new Button(this); bCur.setText("🔄 Fetch"); bCur.setAllCaps(false);
         row.addView(bHdr); row.addView(bJsn); row.addView(bCur);
 
         final EditText et = new EditText(this);
@@ -397,10 +429,11 @@ public class BrowserActivity extends Activity {
         et.setMinLines(4); et.setTextSize(11f);
         et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
 
-        bHdr.setOnClickListener(v -> { et.setText(lastHeaderCookies); copyClip("Header Cookies", lastHeaderCookies); });
-        bJsn.setOnClickListener(v -> { et.setText(lastJsonCookies); copyClip("JSON Cookies", lastJsonCookies); });
+        bHdr.setOnClickListener(v -> { playClick(v); et.setText(lastHeaderCookies); copyClip("Header Cookies", lastHeaderCookies); });
+        bJsn.setOnClickListener(v -> { playClick(v); et.setText(lastJsonCookies); copyClip("JSON Cookies", lastJsonCookies); });
         bCur.setOnClickListener(v -> {
-            try { SessionManager.postToExt(new JSONObject().put("cmd", "EXPORT_COOKIES").put("scope", "current").put("profileId", profile.optString("id"))); } catch (Exception ignored) {}
+            playClick(v);
+            try { SessionManager.postToExt(new JSONObject().put("cmd", "EXPORT_COOKIES").put("scope", "x").put("profileId", profile.optString("id"))); } catch (Exception ignored) {}
         });
 
         lay.addView(row); lay.addView(et);
@@ -426,7 +459,7 @@ public class BrowserActivity extends Activity {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL); r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(dp(7), dp(4), dp(5), dp(4));
-        r.setBackground(rippleBox("#162033", "#23324A", 8));
+        r.setBackground(btn3DBox("#1B2840", "#111A2B", "#23324A", 8));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, 0, 0, dp(4)); r.setLayoutParams(lp);
         TextView tv = new TextView(this);
@@ -434,17 +467,17 @@ public class BrowserActivity extends Activity {
         tv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         Button b = new Button(this);
         b.setText("📋"); b.setTextSize(11); b.setMinHeight(0); b.setMinimumHeight(0); b.setPadding(dp(8), dp(3), dp(8), dp(3));
-        b.setBackground(rippleBox("#00E676", null, 7));
-        b.setOnClickListener(v -> copyClip(lbl, val));
+        b.setBackground(btn3DBox("#34FA92", "#00C853", null, 7));
+        b.setOnClickListener(v -> { playClick(v); copyClip(lbl, val); });
         r.addView(tv); r.addView(b);
         return r;
     }
 
     private void showQuickUaSwitcher() {
-        String curMode = profile.optString("fp_mode", "native");
+        String curMode = profile.optString("fp_mode", "custom");
         String[] opts = {
+            "🎲 Rotate Fresh Updated Firefox UA (Instant Reload)",
             "🟢 Authentic Native (0-Masking Default)",
-            "🎲 Rotate Random Firefox Mobile UA (Reload)",
             "🖥️ Toggle Desktop Mode (" + (activeSession.desktopMode ? "ON" : "OFF") + ")",
             "✏️ Enter Custom User-Agent"
         };
@@ -453,22 +486,22 @@ public class BrowserActivity extends Activity {
             GeckoSession s = activeSession.tabs.get(activeSession.activeTabIdx);
             try {
                 if (w == 0) {
-                    profile.put("fp_mode", "native");
-                    ProfileStore.updateProfileById(getApplicationContext(), profile.optString("id"), "fp_mode", "native", null);
-                    s.getSettings().setUserAgentOverride(null); s.reload();
-                    Toast.makeText(this, "🟢 Native 0-Mask UA Active!", Toast.LENGTH_SHORT).show();
-                } else if (w == 1) {
                     String ua = ProfileStore.generateRandomFirefoxUA();
                     profile.put("fp_mode", "custom"); profile.put("ua", ua);
                     ProfileStore.updateProfileFields(getApplicationContext(), profile.optString("id"), new JSONObject().put("fp_mode", "custom").put("ua", ua));
                     s.getSettings().setUserAgentOverride(ua); s.reload();
-                    Toast.makeText(this, "🎲 UA Changed ✅", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "🎲 New UA Applied ✅\n" + ua, Toast.LENGTH_LONG).show();
+                } else if (w == 1) {
+                    profile.put("fp_mode", "native");
+                    ProfileStore.updateProfileById(getApplicationContext(), profile.optString("id"), "fp_mode", "native", null);
+                    s.getSettings().setUserAgentOverride(null); s.reload();
+                    Toast.makeText(this, "🟢 Native 0-Mask UA Active!", Toast.LENGTH_SHORT).show();
                 } else if (w == 2) {
                     activeSession.desktopMode = !activeSession.desktopMode;
                     s.getSettings().setUserAgentMode(activeSession.desktopMode ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE);
                     s.reload();
                 } else if (w == 3) {
-                    final EditText et = new EditText(this); et.setText(profile.optString("ua", ProfileStore.generateAuthenticNativeUA()));
+                    final EditText et = new EditText(this); et.setText(profile.optString("ua", ProfileStore.generateRandomFirefoxUA()));
                     new AlertDialog.Builder(this).setTitle("Custom User-Agent").setView(et)
                         .setPositiveButton("Apply", (d2, w2) -> {
                             String u = et.getText().toString().trim();
@@ -485,10 +518,10 @@ public class BrowserActivity extends Activity {
         }).show();
     }
 
-    // Via-Browser Level Complete Tools Menu!
     private void showFullBrowserMenu() {
         String[] items = {
             "▶ Forward",
+            "📢 Open X Ads Manager (ads.x.com)",
             "⭐ Add Current Page to Bookmarks",
             "📚 Open Bookmarks",
             "🕒 Browsing History",
@@ -496,7 +529,7 @@ public class BrowserActivity extends Activity {
             "🔖 Run Saved Bookmarklet (JS)",
             forceDarkLocal ? "☀️ Disable Night Mode" : "🌙 Enable Night Mode (Force Dark)",
             "🔍 Page Zoom (85% / 100% / 120%)",
-            "📤 Share / Copy Current URL",
+            "📤 Copy Current URL",
             "🛡️ BrowserScan Check (browserscan.net)",
             "🧩 Install Firefox .xpi Extension",
             "⚙️ Firefox about:config",
@@ -508,37 +541,36 @@ public class BrowserActivity extends Activity {
             String curUrl = activeSession.tabUrls.get(activeSession.activeTabIdx);
             String curTitle = activeSession.tabTitles.get(activeSession.activeTabIdx);
             if (w == 0) s.goForward();
-            else if (w == 1) {
+            else if (w == 1) s.loadUri("https://ads.x.com/");
+            else if (w == 2) {
                 try {
                     JSONArray bms = ProfileStore.loadBookmarks(this);
                     bms.put(new JSONObject().put("title", curTitle).put("url", curUrl));
                     ProfileStore.saveBookmarks(this, bms);
                     Toast.makeText(this, "⭐ Bookmarked ✅", Toast.LENGTH_SHORT).show();
                 } catch (Exception ignored) {}
-            } else if (w == 2) showBookmarksDialog();
-            else if (w == 3) showHistoryDialog();
-            else if (w == 4) {
+            } else if (w == 3) showBookmarksDialog();
+            else if (w == 4) showHistoryDialog();
+            else if (w == 5) {
                 final EditText et = new EditText(this); et.setHint("Text to find on page...");
                 new AlertDialog.Builder(this).setTitle("🔎 Find in Page").setView(et)
                     .setPositiveButton("Find", (d2, w2) -> {
                         String q = et.getText().toString().trim().replace("'", "");
                         if (!q.isEmpty()) runJsInPage("window.find('" + q + "');");
                     }).setNegativeButton("Cancel", null).show();
-            } else if (w == 5) openQuickBookmarkletRunner();
-            else if (w == 6) {
-                forceDarkLocal = !forceDarkLocal;
-                pushConfigToExt(); s.reload();
-            } else if (w == 7) {
+            } else if (w == 6) openQuickBookmarkletRunner();
+            else if (w == 7) { forceDarkLocal = !forceDarkLocal; pushConfigToExt(); s.reload(); }
+            else if (w == 8) {
                 String[] zs = {"85%", "100% (Default)", "115%", "130%"};
                 final String[] zv = {"0.85", "1", "1.15", "1.3"};
                 new AlertDialog.Builder(this).setTitle("🔍 Page Zoom").setItems(zs, (d2, w2) ->
                     runJsInPage("document.documentElement.style.zoom='" + zv[w2] + "';")
                 ).show();
-            } else if (w == 8) copyClip("Current URL", curUrl);
-            else if (w == 9) s.loadUri("https://www.browserscan.net/");
-            else if (w == 10) showXpiDialog();
-            else if (w == 11) s.loadUri("about:config");
-            else if (w == 12) {
+            } else if (w == 9) copyClip("Current URL", curUrl);
+            else if (w == 10) s.loadUri("https://www.browserscan.net/");
+            else if (w == 11) showXpiDialog();
+            else if (w == 12) s.loadUri("about:config");
+            else if (w == 13) {
                 runtime.getStorageController().clearDataForSessionContext("absr_" + profile.optString("id"));
                 Toast.makeText(this, "Only this profile cleared 🧹", Toast.LENGTH_SHORT).show();
                 s.loadUri("https://x.com");
@@ -553,7 +585,7 @@ public class BrowserActivity extends Activity {
     private void showBookmarksDialog() {
         final JSONArray bms = ProfileStore.loadBookmarks(this);
         String[] labels = new String[bms.length()];
-        for (int i = 0; i < bms.length(); i++) labels[i] = "⭐ " + bms.optJSONObject(i).optString("title");
+        for (int i = 0; i < bms.length(); i++) labels[i] = bms.optJSONObject(i).optString("title");
         new AlertDialog.Builder(this).setTitle("📚 Bookmarks").setItems(labels, (d, w) -> {
             if (activeSession != null && !activeSession.tabs.isEmpty()) {
                 activeSession.tabs.get(activeSession.activeTabIdx).loadUri(bms.optJSONObject(w).optString("url"));
@@ -602,7 +634,7 @@ public class BrowserActivity extends Activity {
         GeckoSessionSettings.Builder b = new GeckoSessionSettings.Builder()
             .contextId("absr_" + profile.optString("id", "default"))
             .userAgentMode(activeSession.desktopMode ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE);
-        if ("custom".equals(profile.optString("fp_mode", "native"))) {
+        if ("custom".equals(profile.optString("fp_mode", "custom"))) {
             String customUa = profile.optString("ua", "").trim();
             if (!customUa.isEmpty()) b.userAgentOverride(customUa);
         }
@@ -612,6 +644,7 @@ public class BrowserActivity extends Activity {
         activeSession.tabs.add(s);
         activeSession.tabTitles.add(title);
         activeSession.tabUrls.add(url);
+        activeSession.tabCanGoBack.add(false);
         switchTab(activeSession.tabs.size() - 1);
         s.loadUri(url);
     }
@@ -643,6 +676,12 @@ public class BrowserActivity extends Activity {
             }
         });
         s.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
+            @Override public void onCanGoBack(GeckoSession session, boolean canGoBack) {
+                int i = activeSession.tabs.indexOf(session);
+                if (i >= 0 && i < activeSession.tabCanGoBack.size()) {
+                    activeSession.tabCanGoBack.set(i, canGoBack);
+                }
+            }
             @Override public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession session, LoadRequest req) {
                 if (req.uri != null && (req.uri.startsWith("intent://") || req.uri.startsWith("twitter://"))) {
                     return GeckoResult.fromValue(AllowOrDeny.DENY);
@@ -803,6 +842,7 @@ public class BrowserActivity extends Activity {
         if (idx == activeSession.activeTabIdx && geckoView.getSession() != null) geckoView.releaseSession();
         activeSession.tabs.get(idx).close();
         activeSession.tabs.remove(idx); activeSession.tabTitles.remove(idx); activeSession.tabUrls.remove(idx);
+        if (idx < activeSession.tabCanGoBack.size()) activeSession.tabCanGoBack.remove(idx);
         if (activeSession.activeTabIdx >= activeSession.tabs.size()) activeSession.activeTabIdx = activeSession.tabs.size() - 1;
         switchTab(activeSession.activeTabIdx);
     }
@@ -815,18 +855,18 @@ public class BrowserActivity extends Activity {
             boolean act = (i == activeSession.activeTabIdx);
             LinearLayout pill = new LinearLayout(this);
             pill.setOrientation(LinearLayout.HORIZONTAL);
-            pill.setBackground(rippleBox(act ? "#1E293B" : "#070B14", act ? "#00E676" : "#23324A", 9));
+            pill.setBackground(btn3DBox(act ? "#24344D" : "#0D1524", act ? "#152033" : "#070B14", act ? "#00E676" : "#23324A", 9));
             pill.setPadding(dp(9), dp(5), dp(7), dp(5));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             lp.setMargins(0, 0, dp(6), 0); pill.setLayoutParams(lp);
 
             TextView t = new TextView(this);
             t.setText(activeSession.tabTitles.get(i)); t.setTextColor(act ? Color.WHITE : Color.parseColor("#94A3B8")); t.setTextSize(11);
-            t.setOnClickListener(v -> switchTab(ti));
+            t.setOnClickListener(v -> { playClick(v); switchTab(ti); });
 
             TextView x = new TextView(this);
             x.setText("  ✕"); x.setTextColor(Color.parseColor("#EF4444")); x.setTextSize(11);
-            x.setOnClickListener(v -> closeTab(ti));
+            x.setOnClickListener(v -> { playClick(v); closeTab(ti); });
 
             pill.addView(t); pill.addView(x);
             tabStrip.addView(pill);
@@ -834,8 +874,8 @@ public class BrowserActivity extends Activity {
         Button add = new Button(this);
         add.setText("+"); add.setTextColor(Color.BLACK); add.setTextSize(13); add.setTypeface(null, Typeface.BOLD);
         add.setMinHeight(0); add.setMinimumHeight(0); add.setPadding(dp(11), dp(4), dp(11), dp(4));
-        add.setBackground(rippleBox("#00E676", null, 9));
-        add.setOnClickListener(v -> createTab("Google", "https://www.google.com"));
+        add.setBackground(btn3DBox("#34FA92", "#00C853", null, 9));
+        add.setOnClickListener(v -> { playClick(v); createTab("Google", "https://www.google.com"); });
         tabStrip.addView(add);
     }
 
@@ -850,14 +890,28 @@ public class BrowserActivity extends Activity {
         }
     }
 
+    // SMART BACK BUTTON: First navigates back inside web page; requires Double-Back to exit to Home!
     @Override
     public void onBackPressed() {
-        minimizeToHomeKeepingRunning();
+        if (activeSession != null && !activeSession.tabs.isEmpty()) {
+            int idx = activeSession.activeTabIdx;
+            boolean canBack = idx < activeSession.tabCanGoBack.size() && activeSession.tabCanGoBack.get(idx);
+            if (canBack) {
+                activeSession.tabs.get(idx).goBack();
+                return;
+            }
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastBackPressMs < 2000) {
+            minimizeToHomeKeepingRunning();
+        } else {
+            lastBackPressMs = now;
+            Toast.makeText(this, "◀ আবার Back চাপলে Home-এ যাবে (প্রোফাইল চালু থাকবে)", Toast.LENGTH_SHORT).show();
+        }
     }
 
     @Override
     protected void onDestroy() {
-        // Only detach GeckoView — NEVER kill activeSession here so profile stays RUNNING in background!
         try { if (geckoView != null && geckoView.getSession() != null) geckoView.releaseSession(); } catch (Exception ignored) {}
         super.onDestroy();
     }

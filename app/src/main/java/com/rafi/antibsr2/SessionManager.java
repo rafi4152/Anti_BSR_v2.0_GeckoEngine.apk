@@ -27,11 +27,13 @@ public class SessionManager {
         public List<GeckoSession> tabs = new ArrayList<>();
         public List<String> tabTitles = new ArrayList<>();
         public List<String> tabUrls = new ArrayList<>();
+        public List<Boolean> tabCanGoBack = new ArrayList<>();
         public int activeTabIdx = 0;
     }
 
     private static GeckoRuntime sRuntime;
     private static WebExtension.Port sPort;
+    private static JSONObject sPendingConfig;
     private static final Map<String, ActiveProfileSession> sRunning = new LinkedHashMap<>();
 
     public interface PortMessageHandler {
@@ -94,6 +96,10 @@ public class SessionManager {
                                 if (sPort == p) sPort = null;
                             }
                         });
+                        // Immediately flush queued config once port connects!
+                        if (sPendingConfig != null) {
+                            try { port.postMessage(sPendingConfig); } catch (Exception ignored) {}
+                        }
                     }
                 }, "antibsr_native");
             }, err -> ProfileStore.logBug(app, "EXT_INIT_ERR", String.valueOf(err)));
@@ -101,8 +107,13 @@ public class SessionManager {
         return sRuntime;
     }
 
-    public static WebExtension.Port getPort() {
-        return sPort;
+    public static void setAndPostConfig(JSONObject cfg) {
+        sPendingConfig = cfg;
+        postToExt(cfg);
+    }
+
+    public static boolean isPortReady() {
+        return sPort != null;
     }
 
     public static void postToExt(JSONObject obj) {
