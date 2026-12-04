@@ -1,36 +1,8 @@
-# 🦊 Anti BSR v2.0 Pro (~90 MB ARM64 • GeckoView Engine)
+# 🦊 Anti BSR 2.1 — Firefox GeckoView Engine (~90 MB ARM64)
 
-**Anti BSR v2.0 Pro** হলো অ্যান্ড্রয়েডের জন্য নির্মিত একটি আল্ট্রা-অপ্টিমাইজড অ্যান্টি-ডিটেক্ট ব্রাউজার, যা **আসল Mozilla GeckoView 134.x (Firefox C++ Engine)** দিয়ে তৈরি। `arm64-v8a` অপ্টিমাইজেশনের কারণে এর সাইজ মাত্র **~৯০ MB** এবং নতুন প্যাকেজ আইডি (`com.rafi.antibsr.pro2`) ও `allowBackup="false"` থাকায় কোনো পুরনো হিডেন ডাটা কনফ্লিক্ট থাকে না।
+**Anti BSR 2.1** হলো আলাদা প্যাকেজ (`com.rafi.antibsr.v21`) ও আলাদা অরেঞ্জ-সায়ান লোগোযুক্ত **Firefox GeckoView 134.x** অ্যান্টি-ডিটেক্ট ব্রাউজার।
 
----
-
-## 🏆 মূল ফিচারসমূহ (v2.0 Pro)
-
-### 🟢 ১. GoLogin-স্টাইল মাল্টি-প্রোফাইল সাইমালটেনিয়াস রানার
-* **একসাথে অনেক প্রোফাইল চালু:** ব্রাউজার থেকে **🏠 Home** চাপলে প্রোফাইল বন্ধ হবে না—ব্যাকগ্রাউন্ডে **RUNNING** থাকবে!
-* **সাদা `OPEN` ও লাল চতুর্ভুজ `■` বাটন:** চালু থাকা প্রোফাইলে সাদা **`OPEN`** বাটন (চাপলে রিস্টার্ট ছাড়াই ঠিক আগের পেজে ঢুকবে) এবং লাল **`■`** বাটন (চাপলে ক্লিনভাবে বন্ধ হবে)।
-* **লাইভ মেটাডাটা:** কখন চালু হলো (`On: 02:15 AM`), Direct IP নাকি Proxy দিয়ে চলছে এবং **🟢 LIVE / 🔴 DEAD** স্ট্যাটাস কার্ডেই দেখা যাবে।
-
-### 📋 ২. হোম কার্ড কুইক-কপি ও এক্সপ্যান্ডেবল ইনফো ভল্ট
-* প্রতিটি কার্ডেই **`@username 📋`**, **`🔑 auth_token 📋`** এবং **`📋 Info & Vault`** চিপ বাটন।
-* **Info & Vault** পপআপের একদম ওপরেই **Username, Password, Email, DOB ও auth_token**—প্রতিটির পাশে আলাদা ১-ট্যাপ **📋 Copy** বাটন, আর নিচে **Header / Pure JSON / Netscape** কুকি ভল্ট!
-* **স্ট্রিক্ট নিজস্ব ইউজারনেম ডিটেকশন:** X-এর নিজস্ব অ্যাকাউন্ট সুইচার ও প্রোফাইল লিংক ছাড়া অন্য কোনো উল্টাপাল্টা ইউজারনেম সেভ করবে না।
-* **Pull-to-Refresh:** হোম স্ক্রিনে নিচে টান দিলেই রিফ্রেশ হবে।
-
-### 🌐 ৩. মাস্টার গ্লোবাল স্টিলথ ও ০-মাস্কিং ইঞ্জিন
-* **Master Global Control:** Settings থেকে ১ ক্লিকেই সব প্রোফাইলের Fingerprint (`X-Safe Real Native 0-Masking` / `Custom UA` / `Ultra-Fast`), WebRTC Block, Built-in AdBlocker, Start URL (`https://x.com`), Floating Dock ও Force Dark সেট করা যায়।
-* **X-এর জন্ম তারিখ (`Month / Day / Year`) ১০০% ফিক্সড:** ফুল নেটিভ `PromptDelegate` যুক্ত থাকায় সাইনআপের সব ড্রপডাউন স্মুথলি কাজ করে।
-
-### ⚡ ৪. ইনস্ট্যান্ট হট-প্যাচ (`hotpatch.js`) ও কাস্টম ফোল্ডার
-* ডিফল্ট ওয়ার্কস্পেস ফোল্ডার: **`/sdcard/🟢My-Anti-Browser🟢/`** *(Settings থেকে যেকোনো ফোল্ডার, ব্যাকআপ পাথ ও ডাউনলোড ফোল্ডার বদলানো যায়।)*
-* **`hotpatch.js`:** শুধু পরিবর্তনশীল ফিচার ও ফ্লোটিং ডক কাস্টমাইজেশনের জন্য, যার ভেতরে AI এডিটিং গাইডলাইন ও লিমিট কমেন্ট আকারে লেখা আছে। কোডে ভুল হলে অটো-হিল করে বিল্ট-ইন ডক চালু হয় এবং এরর পাশের **`bug_report.txt`**-এ সেভ হয়!
-
-### 💾 ৫. ৫-অ্যাকাউন্ট ব্যাকআপ গার্ড, বাল্ক এডিট ও ফুল ব্রাউজার টুলস
-* **৫-অ্যাকাউন্ট ব্যাকআপ গার্ড:** ৫টি অ্যাকাউন্ট বন্ধ করার পর ৬ষ্ঠটি খোলার আগেই **Firebase / ZIP ব্যাকআপ** ওয়ার্নিং দেবে।
-* **Multi-Select Bulk Edit:** এক ক্লিকে ৫০/১০০ প্রোফাইলের Proxy, UA, Folder, Tag, 4-API X Check ও Google Sheets CSV Export।
-* **Via-স্টাইল ব্রাউজার টুলস:** Bookmarks, History, Find in Page, Page Zoom, Night Mode, Built-in AdBlocker, Bookmarklet Runner, Native DownloadManager ও 3D Elevated 6-Theme UI Studio।
-
----
-
-## 📥 ডাউনলোড
-সরাসরি **[Releases](../../releases)** ট্যাব থেকে **~৯০ MB** `Anti_BSR_v2.0_Pro_ARM64.apk` ডাউনলোড করুন।
+### ✅ v2.1-এ যে বড় ৩টা ব্লকার স্থায়ীভাবে ফিক্স করা হয়েছে:
+1. **🍪 100% Working Cookie Import & Export:** GeckoView 134-এর `firstPartyDomain: null` ও `partitionKey: {}` ফিক্স যুক্ত করায় এখন প্রতিটি কনটেইনারের `auth_token` ও `ct0` নিখুঁতভাবে এক্সপোর্ট ও ইমপোর্ট হয়।
+2. **📢 Native Popup / `View post ↗` Fix (`onNewSession`):** X Ads Manager-এর **View post ↗** এবং সব `target="_blank"` লিংক এখন Chrome-এর মতোই নতুন ট্যাবে অটোমেটিক ওপেন হয়।
+3. **🚀 বিল্ট-ইন আসল V2 X-Card Poster + অফলাইন AI:** ব্রাউজারের নিচের **`🚀V2`** বাটনে চাপ দিলেই তোমার আসল V2 বুকমার্কলেট সরাসরি পেজ কনটেক্সটে (CSP-Free) চালু হয়। কোনো API Key ছাড়াই আনলিমিটেড নাম, পাসওয়ার্ড, DOB ও ভাইরাল পোস্ট জেনারেট হয়।

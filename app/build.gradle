@@ -5,29 +5,24 @@ plugins {
 def geckoVer = System.getenv("GECKO_VER") ?: "134.0.20250113121357"
 
 android {
-    namespace 'com.rafi.antibsr2'
+    namespace 'com.rafi.antibsr21'
     compileSdk 35
 
     defaultConfig {
-        applicationId "com.rafi.antibsr.pro2"
+        applicationId "com.rafi.antibsr.v21"
         minSdk 24
         targetSdk 34
-        versionCode 30
-        versionName "2.0"
+        versionCode 31
+        versionName "2.1-Firefox"
 
-        // ~90 MB Optimized Build for 64-bit ARM Android phones (Realme C55 / Note 50 / Modern Android)
         ndk {
             abiFilters "arm64-v8a"
         }
     }
 
     buildTypes {
-        debug {
-            minifyEnabled false
-        }
-        release {
-            minifyEnabled false
-        }
+        debug { minifyEnabled false }
+        release { minifyEnabled false }
     }
 
     compileOptions {

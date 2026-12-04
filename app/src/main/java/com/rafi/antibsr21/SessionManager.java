@@ -1,4 +1,4 @@
-package com.rafi.antibsr2;
+package com.rafi.antibsr21;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -36,30 +36,24 @@ public class SessionManager {
     private static JSONObject sPendingConfig;
     private static final Map<String, ActiveProfileSession> sRunning = new LinkedHashMap<>();
 
-    public interface PortMessageHandler {
-        void onMessage(JSONObject msg);
-    }
-
+    public interface PortMessageHandler { void onMessage(JSONObject msg); }
     private static PortMessageHandler sHandler;
 
-    public static void setPortMessageHandler(PortMessageHandler h) {
-        sHandler = h;
-    }
+    public static void setPortMessageHandler(PortMessageHandler h) { sHandler = h; }
 
     public static GeckoRuntime getOrInitRuntime(Context ctx) {
         Context app = ctx.getApplicationContext();
         if (sRuntime == null) {
             try {
-                SharedPreferences sp = app.getSharedPreferences("ABSR_V2", Context.MODE_PRIVATE);
+                SharedPreferences sp = app.getSharedPreferences("ABSR_V21", Context.MODE_PRIVATE);
                 boolean redMotion = sp.getBoolean("reduce_motion", true);
                 boolean webrtcOff = sp.getBoolean("global_webrtc_off", true);
-                boolean dnt = sp.getBoolean("global_dnt", false);
                 File cfg = new File(app.getFilesDir(), "geckoview-config.yaml");
                 String yaml = "prefs:\n"
                     + "  dom.webdriver.enabled: false\n"
+                    + "  dom.disable_open_during_load: false\n"
                     + "  media.peerconnection.enabled: " + (webrtcOff ? "false" : "true") + "\n"
                     + "  privacy.resistFingerprinting: false\n"
-                    + "  privacy.donottrackheader.enabled: " + (dnt ? "true" : "false") + "\n"
                     + "  ui.prefersReducedMotion: " + (redMotion ? "1" : "0") + "\n"
                     + "  general.smoothScroll: true\n";
                 FileOutputStream fos = new FileOutputStream(cfg);
@@ -79,7 +73,7 @@ public class SessionManager {
         }
 
         sRuntime.getWebExtensionController()
-            .ensureBuiltIn("resource://android/assets/antibsr_ext/", "antibsr@rafi.pro")
+            .ensureBuiltIn("resource://android/assets/antibsr_ext/", "antibsr21@rafi.pro")
             .accept(ext -> {
                 if (ext == null) return;
                 ext.setMessageDelegate(new WebExtension.MessageDelegate() {
@@ -88,15 +82,10 @@ public class SessionManager {
                         sPort = port;
                         port.setDelegate(new WebExtension.PortDelegate() {
                             @Override public void onPortMessage(Object message, WebExtension.Port p) {
-                                if (message instanceof JSONObject && sHandler != null) {
-                                    sHandler.onMessage((JSONObject) message);
-                                }
+                                if (message instanceof JSONObject && sHandler != null) sHandler.onMessage((JSONObject) message);
                             }
-                            @Override public void onDisconnect(WebExtension.Port p) {
-                                if (sPort == p) sPort = null;
-                            }
+                            @Override public void onDisconnect(WebExtension.Port p) { if (sPort == p) sPort = null; }
                         });
-                        // Immediately flush queued config once port connects!
                         if (sPendingConfig != null) {
                             try { port.postMessage(sPendingConfig); } catch (Exception ignored) {}
                         }
@@ -107,31 +96,12 @@ public class SessionManager {
         return sRuntime;
     }
 
-    public static void setAndPostConfig(JSONObject cfg) {
-        sPendingConfig = cfg;
-        postToExt(cfg);
-    }
-
-    public static boolean isPortReady() {
-        return sPort != null;
-    }
-
-    public static void postToExt(JSONObject obj) {
-        if (sPort == null || obj == null) return;
-        try { sPort.postMessage(obj); } catch (Exception ignored) {}
-    }
-
-    public static boolean isRunning(String profileId) {
-        return profileId != null && sRunning.containsKey(profileId);
-    }
-
-    public static ActiveProfileSession getRunning(String profileId) {
-        return sRunning.get(profileId);
-    }
-
-    public static int getRunningCount() {
-        return sRunning.size();
-    }
+    public static void setAndPostConfig(JSONObject cfg) { sPendingConfig = cfg; postToExt(cfg); }
+    public static boolean isPortReady() { return sPort != null; }
+    public static void postToExt(JSONObject obj) { if (sPort != null && obj != null) { try { sPort.postMessage(obj); } catch (Exception ignored) {} } }
+    public static boolean isRunning(String profileId) { return profileId != null && sRunning.containsKey(profileId); }
+    public static ActiveProfileSession getRunning(String profileId) { return sRunning.get(profileId); }
+    public static int getRunningCount() { return sRunning.size(); }
 
     public static ActiveProfileSession startOrGetSession(JSONObject profile) {
         String pid = profile.optString("id", "default");
@@ -151,16 +121,13 @@ public class SessionManager {
     public static void stopProfile(Context ctx, String profileId) {
         ActiveProfileSession s = sRunning.remove(profileId);
         if (s != null) {
-            for (GeckoSession tab : s.tabs) {
-                try { tab.close(); } catch (Exception ignored) {}
-            }
+            for (GeckoSession tab : s.tabs) { try { tab.close(); } catch (Exception ignored) {} }
             s.tabs.clear();
             ProfileStore.recordProfileExit(ctx.getApplicationContext(), profileId);
         }
     }
 
     public static void stopAll(Context ctx) {
-        List<String> keys = new ArrayList<>(sRunning.keySet());
-        for (String k : keys) stopProfile(ctx, k);
+        for (String k : new ArrayList<>(sRunning.keySet())) stopProfile(ctx, k);
     }
 }

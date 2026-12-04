@@ -21,8 +21,8 @@
         android:hardwareAccelerated="true"
         android:largeHeap="true"
         android:requestLegacyExternalStorage="true"
-        android:icon="@drawable/ic_antibsr"
-        android:label="Anti BSR v2.0 Pro"
+        android:icon="@drawable/ic_antibsr21"
+        android:label="Anti BSR 2.1"
         android:supportsRtl="true"
         android:theme="@style/AntiBsrTheme"
         android:usesCleartextTraffic="true">

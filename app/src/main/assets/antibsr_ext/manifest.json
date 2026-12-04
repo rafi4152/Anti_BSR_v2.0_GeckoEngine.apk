@@ -1,11 +1,11 @@
 {
   "manifest_version": 2,
-  "name": "AntiBSR v2.0 Pro Engine Core",
-  "version": "2.0.9",
-  "description": "Strict Per-Profile Cookie Isolation, Built-in AdBlock, Proxy Router & Self-Healing HotPatch Runner",
+  "name": "AntiBSR 2.1 Firefox Core",
+  "version": "2.1.0",
+  "description": "100% Working GeckoView Container Cookies (FPI+Partitioned), Proxy Router, AdBlock & MP4 Sniffer",
   "browser_specific_settings": {
     "gecko": {
-      "id": "antibsr@rafi.pro"
+      "id": "antibsr21@rafi.pro"
     }
   },
   "permissions": [

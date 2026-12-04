@@ -4,7 +4,6 @@ let activeProfileId = "";
 let adBlockEnabled = true;
 let forceDarkEnabled = false;
 let sniffedMp4 = [];
-let sniffedOther = [];
 
 const AD_DOMAINS = [
   "doubleclick.net", "googlesyndication.com", "googleadservices.com",
@@ -12,27 +11,49 @@ const AD_DOMAINS = [
   "propellerads.com", "exoclick.com", "juicyads.com", "mc.yandex.ru"
 ];
 
-async function resolveActiveTabAndStore() {
-  let activeTab = null;
-  let storeId = null;
+async function findTargetStoreIds(profileId) {
+  const storeIds = [];
+  const ctxHint = profileId ? ("absr_" + profileId) : "";
   try {
-    let tabs = await browser.tabs.query({ active: true }).catch(() => []);
-    if (!tabs || tabs.length === 0) tabs = await browser.tabs.query({}).catch(() => []);
-    if (tabs && tabs.length > 0) {
-      activeTab = tabs.find(t => t.active) || tabs[tabs.length - 1];
-      if (activeTab && activeTab.cookieStoreId) storeId = activeTab.cookieStoreId;
-    }
-    if (!storeId && activeTab && activeTab.id !== undefined) {
-      const stores = await browser.cookies.getAllCookieStores().catch(() => []);
-      for (const st of stores) {
-        if (Array.isArray(st.tabIds) && st.tabIds.includes(activeTab.id)) {
-          storeId = st.id;
-          break;
+    const tabs = await browser.tabs.query({}).catch(() => []);
+    const activeTab = tabs.find(t => t.active) || tabs[tabs.length - 1] || null;
+    if (activeTab && activeTab.cookieStoreId) storeIds.push(activeTab.cookieStoreId);
+
+    const stores = await browser.cookies.getAllCookieStores().catch(() => []);
+    for (const st of stores) {
+      if (st && st.id) {
+        if (ctxHint && st.id.includes(ctxHint) && !storeIds.includes(st.id)) {
+          storeIds.unshift(st.id);
+        } else if (activeTab && Array.isArray(st.tabIds) && st.tabIds.includes(activeTab.id) && !storeIds.includes(st.id)) {
+          storeIds.unshift(st.id);
         }
       }
     }
-  } catch (e) {}
-  return { activeTab, storeId };
+    // Add remaining stores as ordered fallback
+    for (const st of stores) {
+      if (st && st.id && !storeIds.includes(st.id)) storeIds.push(st.id);
+    }
+    return { activeTab, storeIds };
+  } catch (e) {
+    return { activeTab: null, storeIds: ["firefox-default"] };
+  }
+}
+
+async function queryCookiesSafe(opts) {
+  // In Firefox/GeckoView 134, passing firstPartyDomain: null & partitionKey: {} ensures FPI/dFPI cookies are NEVER hidden!
+  try {
+    const res = await browser.cookies.getAll(Object.assign({ firstPartyDomain: null, partitionKey: {} }, opts));
+    if (Array.isArray(res) && res.length > 0) return res;
+  } catch (e1) {}
+  try {
+    const res2 = await browser.cookies.getAll(Object.assign({ firstPartyDomain: null }, opts));
+    if (Array.isArray(res2) && res2.length > 0) return res2;
+  } catch (e2) {}
+  try {
+    const res3 = await browser.cookies.getAll(opts);
+    if (Array.isArray(res3)) return res3;
+  } catch (e3) {}
+  return [];
 }
 
 function connectNative() {
@@ -46,23 +67,15 @@ function connectNative() {
           activeProfileId = msg.profileId || "";
           adBlockEnabled = msg.adBlock !== false;
           forceDarkEnabled = !!msg.forceDark;
-          const pObj = parseProxyString(msg.proxy || "");
           profileConfigs[activeProfileId] = {
-            proxy: pObj,
+            proxy: parseProxyString(msg.proxy || ""),
             dockEnabled: msg.dockEnabled !== false,
-            forceDark: forceDarkEnabled,
-            fpDeep: !!msg.fpDeep,
-            fpCores: msg.fpCores || 8,
-            fpMem: msg.fpMem || 8
+            forceDark: forceDarkEnabled
           };
           await browser.storage.local.set({
             activeProfileId: activeProfileId,
-            geminiKey: msg.geminiKey || "",
             dockEnabled: msg.dockEnabled !== false,
             forceDark: forceDarkEnabled,
-            fpDeep: !!msg.fpDeep,
-            fpCores: msg.fpCores || 8,
-            fpMem: msg.fpMem || 8,
             bookmarklets: Array.isArray(msg.bookmarklets) ? msg.bookmarklets : [],
             hotPatchCode: msg.hotPatchCode || ""
           });
@@ -72,37 +85,29 @@ function connectNative() {
         if (msg.cmd === "EXPORT_COOKIES") {
           const scope = msg.scope || "x";
           const targetPid = msg.profileId || activeProfileId;
-          const { activeTab, storeId } = await resolveActiveTabAndStore();
+          const { activeTab, storeIds } = await findTargetStoreIds(targetPid);
           const map = new Map();
+          let matchedStore = storeIds[0] || "firefox-default";
 
-          const collectFrom = async (opts) => {
-            const arr = await browser.cookies.getAll(opts).catch(() => []);
-            for (const c of arr) map.set(c.name + "|" + c.domain, c);
-          };
-
-          // Layer 1: Exact isolated container storeId
-          if (storeId) {
+          // Search primary active store first; if empty, scan remaining stores until X cookies are found!
+          for (const sid of (storeIds.length ? storeIds : [undefined])) {
+            const base = sid ? { storeId: sid } : {};
+            let found = [];
             if (scope === "current" && activeTab && activeTab.url && activeTab.url.startsWith("http")) {
-              await collectFrom({ url: activeTab.url, storeId });
+              found = await queryCookiesSafe(Object.assign({ url: activeTab.url }, base));
             } else {
-              await collectFrom({ domain: "x.com", storeId });
-              await collectFrom({ domain: "twitter.com", storeId });
+              const a = await queryCookiesSafe(Object.assign({ domain: "x.com" }, base));
+              const b = await queryCookiesSafe(Object.assign({ domain: "twitter.com" }, base));
+              found = [...b, ...a];
+              if (found.length === 0) {
+                const allInStore = await queryCookiesSafe(base);
+                found = allInStore.filter(c => c.domain && (c.domain.includes("x.com") || c.domain.includes("twitter.com")));
+              }
             }
-          }
-
-          // Layer 2: URL-based query with storeId
-          if (map.size === 0 && storeId) {
-            await collectFrom({ url: "https://x.com/", storeId });
-            await collectFrom({ url: "https://twitter.com/", storeId });
-          }
-
-          // Layer 3: Fallback without storeId (for GeckoView builds that return default store)
-          if (map.size === 0) {
-            if (scope === "current" && activeTab && activeTab.url && activeTab.url.startsWith("http")) {
-              await collectFrom({ url: activeTab.url });
-            } else {
-              await collectFrom({ domain: "x.com" });
-              await collectFrom({ domain: "twitter.com" });
+            if (found.length > 0) {
+              matchedStore = sid || "default";
+              for (const c of found) map.set(c.name + "|" + c.domain, c);
+              break;
             }
           }
 
@@ -131,7 +136,7 @@ function connectNative() {
           sendNative({
             type: "COOKIES_EXPORTED",
             profileId: targetPid,
-            storeId: storeId || "default",
+            storeId: matchedStore,
             authToken: authTok,
             header: headerStr,
             json: JSON.stringify(jsonList, null, 2),
@@ -143,48 +148,67 @@ function connectNative() {
         if (msg.cmd === "IMPORT_COOKIES") {
           const raw = (msg.data || "").trim();
           const targetPid = msg.profileId || activeProfileId;
-          const { storeId } = await resolveActiveTabAndStore();
+          const { storeIds } = await findTargetStoreIds(targetPid);
+          const primaryStore = storeIds[0] || undefined;
           let imported = 0;
 
-          const setCookieSafe = async (name, value, domain, path, httpOnly) => {
-            const cleanName = String(name || "").trim();
-            const cleanVal = String(value === undefined || value === null ? "" : value).trim();
-            if (!cleanName || !cleanVal) return false;
+          const setOne = async (name, value, domain, path, httpOnly) => {
+            const k = String(name || "").trim();
+            const v = String(value === undefined || value === null ? "" : value).trim();
+            if (!k || !v) return false;
             const domRaw = (domain || ".x.com").trim();
             const host = domRaw.replace(/^\./, "");
-            const baseObj = {
+            const base = {
               url: "https://" + host + (path || "/"),
-              name: cleanName,
-              value: cleanVal,
+              name: k,
+              value: v,
               domain: domRaw,
               path: path || "/",
               secure: true,
               httpOnly: !!httpOnly,
+              sameSite: "no_restriction",
               expirationDate: Math.floor(Date.now() / 1000) + 31536000
             };
-            // Try with isolated storeId first, fallback without storeId if GeckoView rejects storeId
-            if (storeId) {
+
+            let success = false;
+            // Write to active isolated store first
+            if (primaryStore) {
               try {
-                const ok = await browser.cookies.set(Object.assign({}, baseObj, { storeId }));
-                if (ok) return true;
-              } catch (e1) {}
+                const r1 = await browser.cookies.set(Object.assign({}, base, { storeId: primaryStore }));
+                if (r1) success = true;
+              } catch (e1) {
+                try {
+                  const b2 = Object.assign({}, base, { storeId: primaryStore });
+                  delete b2.sameSite;
+                  const r2 = await browser.cookies.set(b2);
+                  if (r2) success = true;
+                } catch (e2) {}
+              }
             }
-            try {
-              const ok2 = await browser.cookies.set(baseObj);
-              if (ok2) return true;
-            } catch (e2) {}
-            // Last fallback: omit domain (host-only)
-            try {
-              delete baseObj.domain;
-              const ok3 = await browser.cookies.set(storeId ? Object.assign({}, baseObj, { storeId }) : baseObj);
-              return !!ok3;
-            } catch (e3) { return false; }
+            // Also write to default store if primaryStore failed
+            if (!success) {
+              try {
+                const b3 = Object.assign({}, base);
+                delete b3.sameSite;
+                const r3 = await browser.cookies.set(b3);
+                if (r3) success = true;
+              } catch (e3) {
+                try {
+                  const b4 = Object.assign({}, base);
+                  delete b4.domain;
+                  delete b4.sameSite;
+                  const r4 = await browser.cookies.set(b4);
+                  if (r4) success = true;
+                } catch (e4) {}
+              }
+            }
+            return success;
           };
 
           if (raw.startsWith("[")) {
             const arr = JSON.parse(raw);
             for (const c of arr) {
-              if (await setCookieSafe(c.name, c.value, c.domain || ".x.com", c.path || "/", c.httpOnly)) imported++;
+              if (await setOne(c.name, c.value, c.domain || ".x.com", c.path || "/", c.httpOnly)) imported++;
             }
           } else if (raw.includes("\t") && raw.includes("\n")) {
             for (const line of raw.split("\n")) {
@@ -192,12 +216,12 @@ function connectNative() {
               if (!t || t.startsWith("#")) continue;
               const cols = t.split("\t");
               if (cols.length >= 7) {
-                if (await setCookieSafe(cols[5], cols[6], cols[0], cols[2], cols[5] === "auth_token")) imported++;
+                if (await setOne(cols[5], cols[6], cols[0], cols[2], cols[5] === "auth_token")) imported++;
               }
             }
           } else if (!raw.includes("=") && raw.length >= 28 && /^[a-f0-9]+$/i.test(raw)) {
-            if (await setCookieSafe("auth_token", raw, ".x.com", "/", true)) imported++;
-            await setCookieSafe("auth_token", raw, ".twitter.com", "/", true);
+            if (await setOne("auth_token", raw, ".x.com", "/", true)) imported++;
+            await setOne("auth_token", raw, ".twitter.com", "/", true);
           } else {
             for (const part of raw.split(";")) {
               const p = part.trim();
@@ -206,10 +230,8 @@ function connectNative() {
                 const k = p.substring(0, eq).trim();
                 const v = p.substring(eq + 1).trim();
                 const isHttp = (k === "auth_token");
-                if (await setCookieSafe(k, v, ".x.com", "/", isHttp)) imported++;
-                if (k === "auth_token" || k === "ct0") {
-                  await setCookieSafe(k, v, ".twitter.com", "/", isHttp);
-                }
+                if (await setOne(k, v, ".x.com", "/", isHttp)) imported++;
+                if (k === "auth_token" || k === "ct0") await setOne(k, v, ".twitter.com", "/", isHttp);
               }
             }
           }
@@ -217,7 +239,7 @@ function connectNative() {
         }
 
         if (msg.cmd === "RUN_CUSTOM_JS") {
-          const { activeTab } = await resolveActiveTabAndStore();
+          const { activeTab } = await findTargetStoreIds(activeProfileId);
           if (activeTab && msg.code) {
             let code = msg.code.trim();
             if (code.startsWith("javascript:")) code = decodeURIComponent(code.slice(11));
@@ -232,10 +254,10 @@ function connectNative() {
     });
     port.onDisconnect.addListener(() => {
       port = null;
-      setTimeout(connectNative, 800);
+      setTimeout(connectNative, 700);
     });
   } catch (e) {
-    setTimeout(connectNative, 800);
+    setTimeout(connectNative, 700);
   }
 }
 
@@ -246,8 +268,7 @@ function sendNative(obj) {
 function parseProxyString(str) {
   const s = (str || "").trim();
   if (!s) return null;
-  let type = "http";
-  let clean = s;
+  let type = "http", clean = s;
   if (clean.startsWith("socks5://")) { type = "socks"; clean = clean.slice(9); }
   else if (clean.startsWith("socks4://")) { type = "socks4"; clean = clean.slice(9); }
   else if (clean.startsWith("http://")) { type = "http"; clean = clean.slice(7); }
@@ -257,17 +278,11 @@ function parseProxyString(str) {
     const [auth, hp] = clean.split("@");
     const [u, pw] = auth.split(":");
     const [h, prt] = hp.split(":");
-    if (h && prt) {
-      return { type, host: h, port: parseInt(prt, 10), username: u || undefined, password: pw || undefined, proxyDNS: type === "socks" };
-    }
+    if (h && prt) return { type, host: h, port: parseInt(prt, 10), username: u || undefined, password: pw || undefined, proxyDNS: type === "socks" };
   }
   const parts = clean.split(":");
   if (parts.length >= 2) {
-    return {
-      type, host: parts[0], port: parseInt(parts[1], 10),
-      username: parts[2] || undefined, password: parts[3] || undefined,
-      proxyDNS: type === "socks"
-    };
+    return { type, host: parts[0], port: parseInt(parts[1], 10), username: parts[2] || undefined, password: parts[3] || undefined, proxyDNS: type === "socks" };
   }
   return null;
 }
@@ -277,7 +292,6 @@ browser.proxy.onRequest.addListener(() => {
   return (cfg && cfg.proxy) ? cfg.proxy : { type: "direct" };
 }, { urls: ["<all_urls>"] });
 
-// Smart Playable MP4 Video Sniffer (Prioritizes real playable .mp4 over .m3u8/.ts!)
 browser.webRequest.onBeforeRequest.addListener((details) => {
   const rawUrl = details.url || "";
   const u = rawUrl.toLowerCase();
@@ -291,27 +305,18 @@ browser.webRequest.onBeforeRequest.addListener((details) => {
       sniffedMp4.unshift(rawUrl);
       if (sniffedMp4.length > 20) sniffedMp4.pop();
     }
-  } else if (/\.webm(\?|$)/i.test(rawUrl)) {
-    if (!sniffedOther.includes(rawUrl)) {
-      sniffedOther.unshift(rawUrl);
-      if (sniffedOther.length > 10) sniffedOther.pop();
-    }
   }
   return {};
 }, { urls: ["<all_urls>"] }, ["blocking"]);
 
 browser.runtime.onMessage.addListener((msg) => {
   if (!msg) return;
-  if (["USER_DETECTED", "CREDS_CAPTURED", "BUG_SNAPSHOT", "DOWNLOAD_URL", "HOTPATCH_ERR"].includes(msg.type)) {
+  if (["USER_DETECTED", "CREDS_CAPTURED", "BUG_SNAPSHOT", "DOWNLOAD_URL", "HOTPATCH_ERR", "LAUNCH_V2_NATIVE"].includes(msg.type)) {
     msg.profileId = activeProfileId;
     sendNative(msg);
   }
-  if (msg.type === "GET_VIDEOS_FROM_CONTENT") {
-    return Promise.resolve({ mp4: sniffedMp4.slice(0, 12), other: sniffedOther.slice(0, 5) });
-  }
-  if (msg.type === "GET_DOCK_DATA") {
-    return browser.storage.local.get(["dockEnabled", "bookmarklets", "geminiKey", "hotPatchCode", "forceDark", "fpDeep", "fpCores", "fpMem"]);
-  }
+  if (msg.type === "GET_VIDEOS_FROM_CONTENT") return Promise.resolve({ mp4: sniffedMp4.slice(0, 12) });
+  if (msg.type === "GET_DOCK_DATA") return browser.storage.local.get(["dockEnabled", "bookmarklets", "hotPatchCode", "forceDark"]);
 });
 
 connectNative();
