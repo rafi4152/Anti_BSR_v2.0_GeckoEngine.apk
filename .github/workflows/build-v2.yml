@@ -1,0 +1,44 @@
+name: Build Anti BSR v2.0 (GeckoView Engine)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Resolve Latest Stable Mozilla GeckoView
+        run: |
+          GECKO_VER=$(python3 -c "import urllib.request, xml.etree.ElementTree as ET; d=urllib.request.urlopen('https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview/maven-metadata.xml').read(); r=ET.fromstring(d); rel=r.find('./versioning/release'); print(rel.text if rel is not None else r.findall('./versioning/versions/version')[-1].text)")
+          echo "GECKO_VER=$GECKO_VER" >> $GITHUB_ENV
+          echo "Resolved GeckoView Version: $GECKO_VER"
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Prepare Output APK
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk Anti_BSR_v2.0_GeckoEngine.apk
+          ls -lh Anti_BSR_v2.0_GeckoEngine.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Anti_BSR_v2.0_GeckoEngine_APK
+          path: Anti_BSR_v2.0_GeckoEngine.apk

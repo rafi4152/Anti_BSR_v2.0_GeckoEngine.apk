@@ -1,0 +1,33 @@
+{
+  "manifest_version": 2,
+  "name": "Anti BSR v2.0 Pro Engine",
+  "version": "2.0.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "antibsr@rafi.pro"
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "nativeMessagingFromContent",
+    "geckoViewAddons",
+    "cookies",
+    "proxy",
+    "webRequest",
+    "webRequestBlocking",
+    "storage",
+    "tabs",
+    "<all_urls>"
+  ],
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ]
+}

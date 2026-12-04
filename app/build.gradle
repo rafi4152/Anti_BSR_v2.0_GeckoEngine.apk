@@ -1,0 +1,39 @@
+plugins {
+    id 'com.android.application'
+}
+
+def geckoVer = System.getenv("GECKO_VER") ?: "132.0.20241021175835"
+
+android {
+    namespace 'com.rafi.antibsr2'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.rafi.antibsr2"
+        minSdk 26
+        targetSdk 34
+        versionCode 200
+        versionName "2.0.0-GeckoPro"
+        ndk {
+            abiFilters "arm64-v8a", "armeabi-v7a"
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "org.mozilla.geckoview:geckoview:${geckoVer}"
+}
