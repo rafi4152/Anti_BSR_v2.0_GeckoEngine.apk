@@ -207,7 +207,7 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_BACKGROUND_JS' > "$ROOT/app/src/m
 let port = null;
 let profileConfigs = {};
 let activeProfileId = "";
-let adBlockEnabled = true;
+let adBlockEnabled = false; // OFF by default to prevent fraud/bot detection!
 let forceDarkEnabled = false;
 let sniffedMp4 = [];
 
@@ -228,14 +228,10 @@ async function findTargetStoreIds(profileId) {
     const stores = await browser.cookies.getAllCookieStores().catch(() => []);
     for (const st of stores) {
       if (st && st.id) {
-        if (ctxHint && st.id.includes(ctxHint) && !storeIds.includes(st.id)) {
-          storeIds.unshift(st.id);
-        } else if (activeTab && Array.isArray(st.tabIds) && st.tabIds.includes(activeTab.id) && !storeIds.includes(st.id)) {
-          storeIds.unshift(st.id);
-        }
+        if (ctxHint && st.id.includes(ctxHint) && !storeIds.includes(st.id)) storeIds.unshift(st.id);
+        else if (activeTab && Array.isArray(st.tabIds) && st.tabIds.includes(activeTab.id) && !storeIds.includes(st.id)) storeIds.unshift(st.id);
       }
     }
-    // Add remaining stores as ordered fallback
     for (const st of stores) {
       if (st && st.id && !storeIds.includes(st.id)) storeIds.push(st.id);
     }
@@ -246,7 +242,6 @@ async function findTargetStoreIds(profileId) {
 }
 
 async function queryCookiesSafe(opts) {
-  // In Firefox/GeckoView 134, passing firstPartyDomain: null & partitionKey: {} ensures FPI/dFPI cookies are NEVER hidden!
   try {
     const res = await browser.cookies.getAll(Object.assign({ firstPartyDomain: null, partitionKey: {} }, opts));
     if (Array.isArray(res) && res.length > 0) return res;
@@ -271,7 +266,7 @@ function connectNative() {
 
         if (msg.cmd === "SET_CONFIG") {
           activeProfileId = msg.profileId || "";
-          adBlockEnabled = msg.adBlock !== false;
+          adBlockEnabled = !!msg.adBlock; // Default false!
           forceDarkEnabled = !!msg.forceDark;
           profileConfigs[activeProfileId] = {
             proxy: parseProxyString(msg.proxy || ""),
@@ -283,8 +278,12 @@ function connectNative() {
             dockEnabled: msg.dockEnabled !== false,
             forceDark: forceDarkEnabled,
             bookmarklets: Array.isArray(msg.bookmarklets) ? msg.bookmarklets : [],
-            hotPatchCode: msg.hotPatchCode || "",
-            globalScript: msg.globalScript || ""
+            globalScripts: Array.isArray(msg.globalScripts) ? msg.globalScripts : [],
+            aiProvider: msg.aiProvider || "gemini",
+            aiKey: msg.aiKey || "",
+            aiModel: msg.aiModel || "gemini-2.0-flash",
+            aiUrl: msg.aiUrl || "",
+            hotPatchCode: msg.hotPatchCode || ""
           });
           sendNative({ type: "CONFIG_OK", profileId: activeProfileId });
         }
@@ -296,7 +295,6 @@ function connectNative() {
           const map = new Map();
           let matchedStore = storeIds[0] || "firefox-default";
 
-          // Search primary active store first; if empty, scan remaining stores until X cookies are found!
           for (const sid of (storeIds.length ? storeIds : [undefined])) {
             const base = sid ? { storeId: sid } : {};
             let found = [];
@@ -321,34 +319,15 @@ function connectNative() {
           const list = Array.from(map.values());
           const headerStr = list.map(c => c.name + "=" + c.value).join("; ");
           let authTok = "";
-          for (const c of list) {
-            if (c.name === "auth_token" && c.value) { authTok = c.value; break; }
-          }
+          for (const c of list) { if (c.name === "auth_token" && c.value) { authTok = c.value; break; } }
           const jsonList = list.map(c => ({
-            domain: c.domain,
-            expirationDate: c.expirationDate || Math.floor(Date.now() / 1000) + 31536000,
-            hostOnly: c.hostOnly,
-            httpOnly: c.httpOnly,
-            name: c.name,
-            path: c.path || "/",
-            sameSite: c.sameSite || "no_restriction",
-            secure: c.secure,
-            session: c.session,
-            value: c.value
+            domain: c.domain, expirationDate: c.expirationDate || Math.floor(Date.now() / 1000) + 31536000,
+            hostOnly: c.hostOnly, httpOnly: c.httpOnly, name: c.name, path: c.path || "/",
+            sameSite: c.sameSite || "no_restriction", secure: c.secure, session: c.session, value: c.value
           }));
-          const netscape = "# Netscape HTTP Cookie File\n" + jsonList.map(c =>
-            `${c.domain}\tTRUE\t${c.path}\t${c.secure ? "TRUE" : "FALSE"}\t${Math.floor(c.expirationDate)}\t${c.name}\t${c.value}`
-          ).join("\n");
-
           sendNative({
-            type: "COOKIES_EXPORTED",
-            profileId: targetPid,
-            storeId: matchedStore,
-            authToken: authTok,
-            header: headerStr,
-            json: JSON.stringify(jsonList, null, 2),
-            netscape: netscape,
-            count: list.length
+            type: "COOKIES_EXPORTED", profileId: targetPid, storeId: matchedStore,
+            authToken: authTok, header: headerStr, json: JSON.stringify(jsonList, null, 2), count: list.length
           });
         }
 
@@ -366,76 +345,44 @@ function connectNative() {
             const domRaw = (domain || ".x.com").trim();
             const host = domRaw.replace(/^\./, "");
             const base = {
-              url: "https://" + host + (path || "/"),
-              name: k,
-              value: v,
-              domain: domRaw,
-              path: path || "/",
-              secure: true,
-              httpOnly: !!httpOnly,
-              sameSite: "no_restriction",
+              url: "https://" + host + (path || "/"), name: k, value: v, domain: domRaw,
+              path: path || "/", secure: true, httpOnly: !!httpOnly, sameSite: "no_restriction",
               expirationDate: Math.floor(Date.now() / 1000) + 31536000
             };
-
-            let success = false;
-            // Write to active isolated store first
+            let ok = false;
             if (primaryStore) {
-              try {
-                const r1 = await browser.cookies.set(Object.assign({}, base, { storeId: primaryStore }));
-                if (r1) success = true;
-              } catch (e1) {
-                try {
-                  const b2 = Object.assign({}, base, { storeId: primaryStore });
-                  delete b2.sameSite;
-                  const r2 = await browser.cookies.set(b2);
-                  if (r2) success = true;
-                } catch (e2) {}
+              try { if (await browser.cookies.set(Object.assign({}, base, { storeId: primaryStore }))) ok = true; }
+              catch (e1) {
+                try { const b2 = Object.assign({}, base, { storeId: primaryStore }); delete b2.sameSite; if (await browser.cookies.set(b2)) ok = true; } catch (e2) {}
               }
             }
-            // Also write to default store if primaryStore failed
-            if (!success) {
-              try {
-                const b3 = Object.assign({}, base);
-                delete b3.sameSite;
-                const r3 = await browser.cookies.set(b3);
-                if (r3) success = true;
-              } catch (e3) {
-                try {
-                  const b4 = Object.assign({}, base);
-                  delete b4.domain;
-                  delete b4.sameSite;
-                  const r4 = await browser.cookies.set(b4);
-                  if (r4) success = true;
-                } catch (e4) {}
+            if (!ok) {
+              try { const b3 = Object.assign({}, base); delete b3.sameSite; if (await browser.cookies.set(b3)) ok = true; }
+              catch (e3) {
+                try { const b4 = Object.assign({}, base); delete b4.domain; delete b4.sameSite; if (await browser.cookies.set(b4)) ok = true; } catch (e4) {}
               }
             }
-            return success;
+            return ok;
           };
 
           if (raw.startsWith("[")) {
-            const arr = JSON.parse(raw);
-            for (const c of arr) {
+            for (const c of JSON.parse(raw)) {
               if (await setOne(c.name, c.value, c.domain || ".x.com", c.path || "/", c.httpOnly)) imported++;
             }
           } else if (raw.includes("\t") && raw.includes("\n")) {
             for (const line of raw.split("\n")) {
-              const t = line.trim();
-              if (!t || t.startsWith("#")) continue;
+              const t = line.trim(); if (!t || t.startsWith("#")) continue;
               const cols = t.split("\t");
-              if (cols.length >= 7) {
-                if (await setOne(cols[5], cols[6], cols[0], cols[2], cols[5] === "auth_token")) imported++;
-              }
+              if (cols.length >= 7 && await setOne(cols[5], cols[6], cols[0], cols[2], cols[5] === "auth_token")) imported++;
             }
           } else if (!raw.includes("=") && raw.length >= 28 && /^[a-f0-9]+$/i.test(raw)) {
             if (await setOne("auth_token", raw, ".x.com", "/", true)) imported++;
             await setOne("auth_token", raw, ".twitter.com", "/", true);
           } else {
             for (const part of raw.split(";")) {
-              const p = part.trim();
-              const eq = p.indexOf("=");
+              const p = part.trim(), eq = p.indexOf("=");
               if (eq > 0) {
-                const k = p.substring(0, eq).trim();
-                const v = p.substring(eq + 1).trim();
+                const k = p.substring(0, eq).trim(), v = p.substring(eq + 1).trim();
                 const isHttp = (k === "auth_token");
                 if (await setOne(k, v, ".x.com", "/", isHttp)) imported++;
                 if (k === "auth_token" || k === "ct0") await setOne(k, v, ".twitter.com", "/", isHttp);
@@ -450,27 +397,18 @@ function connectNative() {
           if (activeTab && msg.code) {
             let code = msg.code.trim();
             if (code.startsWith("javascript:")) code = decodeURIComponent(code.slice(11));
-            await browser.tabs.executeScript(activeTab.id, { code }).catch(e => {
-              sendNative({ type: "EXT_ERROR", profileId: activeProfileId, error: "JS Exec: " + String(e) });
-            });
+            await browser.tabs.executeScript(activeTab.id, { code }).catch(() => {});
           }
         }
       } catch (e) {
         sendNative({ type: "EXT_ERROR", profileId: activeProfileId, error: String(e) });
       }
     });
-    port.onDisconnect.addListener(() => {
-      port = null;
-      setTimeout(connectNative, 700);
-    });
-  } catch (e) {
-    setTimeout(connectNative, 700);
-  }
+    port.onDisconnect.addListener(() => { port = null; setTimeout(connectNative, 700); });
+  } catch (e) { setTimeout(connectNative, 700); }
 }
 
-function sendNative(obj) {
-  try { if (port) port.postMessage(obj); } catch (e) {}
-}
+function sendNative(obj) { try { if (port) port.postMessage(obj); } catch (e) {} }
 
 function parseProxyString(str) {
   const s = (str || "").trim();
@@ -499,6 +437,7 @@ browser.proxy.onRequest.addListener(() => {
   return (cfg && cfg.proxy) ? cfg.proxy : { type: "direct" };
 }, { urls: ["<all_urls>"] });
 
+// STRICT PLAYABLE PROGRESSIVE MP4 SNIFFER (Blocks broken .m4s / HLS chunks / audio-only fragments!)
 browser.webRequest.onBeforeRequest.addListener((details) => {
   const rawUrl = details.url || "";
   const u = rawUrl.toLowerCase();
@@ -507,10 +446,17 @@ browser.webRequest.onBeforeRequest.addListener((details) => {
       if (u.includes(AD_DOMAINS[i])) return { cancel: true };
     }
   }
-  if (/\.mp4(\?|$)/i.test(rawUrl) && !u.includes(".m4s") && !u.includes("init.mp4")) {
-    if (!sniffedMp4.includes(rawUrl)) {
-      sniffedMp4.unshift(rawUrl);
-      if (sniffedMp4.length > 20) sniffedMp4.pop();
+  const isBadChunk = u.includes(".m4s") || u.includes(".m3u8") || u.includes(".ts") ||
+                     u.includes("init.mp4") || u.includes("mp4a") || u.includes("frag") ||
+                     u.includes("chunk") || u.includes("segment") || u.includes("/aud/");
+  if (!isBadChunk && /\.mp4(\?|$)/i.test(rawUrl)) {
+    const isTwimgFull = u.includes("video.twimg.com") && (u.includes("/vid/") || u.includes("tweet_video"));
+    const isGenericMp4 = !u.includes("video.twimg.com");
+    if (isTwimgFull || isGenericMp4) {
+      if (!sniffedMp4.includes(rawUrl)) {
+        sniffedMp4.unshift(rawUrl);
+        if (sniffedMp4.length > 12) sniffedMp4.pop();
+      }
     }
   }
   return {};
@@ -518,12 +464,12 @@ browser.webRequest.onBeforeRequest.addListener((details) => {
 
 browser.runtime.onMessage.addListener((msg) => {
   if (!msg) return;
-  if (["USER_DETECTED", "CREDS_CAPTURED", "BUG_SNAPSHOT", "DOWNLOAD_URL", "HOTPATCH_ERR", "LAUNCH_V2_NATIVE"].includes(msg.type)) {
+  if (["USER_DETECTED", "CREDS_CAPTURED", "BUG_SNAPSHOT", "DOWNLOAD_URL", "COPY_TEXT", "HOTPATCH_ERR"].includes(msg.type)) {
     msg.profileId = activeProfileId;
     sendNative(msg);
   }
-  if (msg.type === "GET_VIDEOS_FROM_CONTENT") return Promise.resolve({ mp4: sniffedMp4.slice(0, 12) });
-  if (msg.type === "GET_DOCK_DATA") return browser.storage.local.get(["dockEnabled", "bookmarklets", "hotPatchCode", "forceDark", "globalScript"]);
+  if (msg.type === "GET_VIDEOS_FROM_CONTENT") return Promise.resolve({ mp4: sniffedMp4.slice(0, 10) });
+  if (msg.type === "GET_DOCK_DATA") return browser.storage.local.get(["dockEnabled", "bookmarklets", "globalScripts", "aiProvider", "aiKey", "aiModel", "aiUrl", "hotPatchCode", "forceDark"]);
 });
 
 connectNative();
@@ -535,6 +481,7 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
   if (window.__antiBsrV21) return;
   window.__antiBsrV21 = true;
 
+  // Capture REAL typed credentials (blur + change)
   let capTimer = null;
   function captureFromInput(el) {
     try {
@@ -566,7 +513,7 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
     const uname = (f + l + Math.floor(100 + Math.random()*8999)).toLowerCase().slice(0, 14);
     const yr = 1990 + Math.floor(Math.random()*13), mn = 1 + Math.floor(Math.random()*12), dy = 1 + Math.floor(Math.random()*28);
     const pass = f.slice(0,2) + "#" + Math.floor(100000 + Math.random()*899999) + l.slice(0,2).toLowerCase() + "!";
-    return { name: f + " " + l, user: uname, dob: `${months[mn-1]} ${dy}, ${yr}`, pass, email: uname + "@duck.com" };
+    return { name: f + " " + l, user: uname, dob: `${months[mn-1]} ${dy}, ${yr}`, pass };
   }
 
   function offlineAiViralPost(topic) {
@@ -582,6 +529,58 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
     return t ? (t + " — " + h) : h;
   }
 
+  // STRICT 3-LAYER OWN-ACCOUNT USERNAME DETECTOR (NEVER picks other people's handles!)
+  async function detectOwnXUsername() {
+    const reserved = new Set(["home","explore","notifications","messages","i","settings","compose","search","login","signup","tos","privacy","bookmarks","lists","communities","jobs","grok"]);
+    let lastSent = "";
+    const emit = (u) => {
+      const clean = (u || "").replace(/^@/, "").trim();
+      if (/^[A-Za-z0-9_]{2,15}$/.test(clean) && !reserved.has(clean.toLowerCase()) && clean !== lastSent) {
+        lastSent = clean;
+        browser.runtime.sendMessage({ type: "USER_DETECTED", user: clean }).catch(() => {});
+      }
+    };
+
+    // LAYER 1 (100% Exact Official Logged-In Account API using active session ct0 cookie!)
+    try {
+      const ct0Match = document.cookie.match(/(?:^|;\s*)ct0=([^;]+)/);
+      if (ct0Match && ct0Match[1]) {
+        const res = await fetch("https://x.com/i/api/1.1/account/settings.json", {
+          credentials: "include",
+          headers: {
+            "authorization": "Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA",
+            "x-csrf-token": ct0Match[1],
+            "x-twitter-active-user": "yes",
+            "x-twitter-auth-type": "OAuth2Session"
+          }
+        });
+        if (res.ok) {
+          const j = await res.json();
+          if (j && j.screen_name) { emit(j.screen_name); return; }
+        }
+      }
+    } catch (e) {}
+
+    // LAYER 2 & 3 (Strict Own-Profile Navigation Elements ONLY — never timeline tweets!)
+    let tries = 0;
+    const tmr = setInterval(() => {
+      tries++;
+      try {
+        const sw = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
+        if (sw && sw.innerText) {
+          const m = sw.innerText.match(/@([A-Za-z0-9_]{2,15})/);
+          if (m && m[1]) { emit(m[1]); clearInterval(tmr); return; }
+        }
+        const pl = document.querySelector('a[data-testid="AppTabBar_Profile_Link"],a[data-testid="DashButton_ProfileIcon_Link"]');
+        if (pl && pl.getAttribute("href")) {
+          const seg = pl.getAttribute("href").replace(/^\//, "").split("/")[0];
+          if (seg) { emit(seg); clearInterval(tmr); return; }
+        }
+      } catch (e) {}
+      if (tries >= 8) clearInterval(tmr);
+    }, 2200);
+  }
+
   async function boot() {
     if (!document.body || document.getElementById("_absr_dock")) return;
     const stg = await browser.runtime.sendMessage({ type: "GET_DOCK_DATA" }).catch(() => ({}));
@@ -593,38 +592,17 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
       (document.head || document.documentElement).appendChild(st);
     }
 
-    if (stg && stg.globalScript && stg.globalScript.trim().length > 5) {
-      try { (new Function(stg.globalScript))(); } catch (e) {}
+    // Run ALL Enabled Unlimited Global Auto-Scripts safely!
+    if (stg && Array.isArray(stg.globalScripts)) {
+      for (const sc of stg.globalScripts) {
+        if (sc && sc.enabled !== false && sc.code && sc.code.trim().length > 2) {
+          try { (new Function(sc.code))(); } catch (e) {}
+        }
+      }
     }
 
     const isX = /(^|\.)(x|twitter)\.com$/i.test(location.hostname);
-    if (isX) {
-      const reserved = new Set(["home","explore","notifications","messages","i","settings","compose","search","login","signup","tos","privacy","bookmarks","lists","communities"]);
-      let tries = 0;
-      const tmr = setInterval(() => {
-        tries++;
-        try {
-          let found = "";
-          const sw = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
-          if (sw && sw.innerText) {
-            const m = sw.innerText.match(/@([A-Za-z0-9_]{2,15})/);
-            if (m && m[1] && !reserved.has(m[1].toLowerCase())) found = m[1];
-          }
-          if (!found) {
-            const pl = document.querySelector('a[data-testid="AppTabBar_Profile_Link"],a[data-testid="DashButton_ProfileIcon_Link"]');
-            if (pl && pl.getAttribute("href")) {
-              const seg = pl.getAttribute("href").replace(/^\//, "").split("/")[0];
-              if (/^[A-Za-z0-9_]{2,15}$/.test(seg) && !reserved.has(seg.toLowerCase())) found = seg;
-            }
-          }
-          if (found) {
-            browser.runtime.sendMessage({ type: "USER_DETECTED", user: found }).catch(() => {});
-            clearInterval(tmr);
-          }
-        } catch (e) {}
-        if (tries >= 6) clearInterval(tmr);
-      }, 2800);
-    }
+    if (isX) detectOwnXUsername();
 
     if (stg && stg.hotPatchCode && stg.hotPatchCode.trim().length > 20) {
       try {
@@ -636,10 +614,10 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
     }
 
     if (stg && stg.dockEnabled === false) return;
-    mountDock();
+    mountDock(stg || {});
   }
 
-  function mountDock() {
+  function mountDock(stg) {
     if (document.getElementById("_absr_dock")) return;
     const uiPref = JSON.parse(localStorage.getItem("_absr_ui_pref") || '{"scale":1,"opacity":0.95}');
 
@@ -648,7 +626,7 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
     wrap.style.cssText = `position:fixed;right:10px;bottom:86px;z-index:2147483647;font-family:system-ui,sans-serif;transform:scale(${uiPref.scale});transform-origin:bottom right;opacity:${uiPref.opacity};touch-action:none;max-width:92vw;`;
     wrap.innerHTML = `
       <div id="_absr_fab" style="background:linear-gradient(135deg,#FF6D00,#00E5FF);color:#000;font-weight:900;font-size:11px;padding:7px 12px;border-radius:20px;box-shadow:0 4px 16px rgba(0,229,255,0.5);cursor:move;user-select:none;display:inline-flex;align-items:center;gap:4px;">🦊 2.1</div>
-      <div id="_absr_panel" style="display:none;width:258px;max-width:88vw;background:#0B1324;color:#F1F5F9;border:1.5px solid #00E5FF;border-radius:14px;padding:9px;margin-top:6px;box-shadow:0 12px 30px rgba(0,0,0,0.92);font-size:11px;touch-action:auto;">
+      <div id="_absr_panel" style="display:none;width:262px;max-width:90vw;background:#0B1324;color:#F1F5F9;border:1.5px solid #00E5FF;border-radius:14px;padding:9px;margin-top:6px;box-shadow:0 12px 30px rgba(0,0,0,0.92);font-size:11px;touch-action:auto;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;padding-bottom:4px;border-bottom:1px solid #1E293B;">
           <b style="color:#00E5FF;font-size:11.5px;">⚡ Anti BSR 2.1 Pro Dock</b>
           <span id="_absr_close" style="color:#F43F5E;font-weight:900;padding:2px 6px;cursor:pointer;">✕</span>
@@ -665,7 +643,7 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
             <button id="_id_gen" style="flex:1;background:#00E676;color:#000;border:0;border-radius:6px;padding:5px;font-weight:800;">🎲 Offline ID</button>
             <button id="_id_fill" style="flex:1;background:#00E5FF;color:#000;border:0;border-radius:6px;padding:5px;font-weight:800;">⚡ Auto-Fill</button>
           </div>
-          <textarea id="_id_out" style="width:100%;height:76px;box-sizing:border-box;background:#070D19;color:#00E676;border:1px solid #1E293B;border-radius:6px;padding:5px;font-size:10.5px;"></textarea>
+          <textarea id="_id_out" style="width:100%;height:74px;box-sizing:border-box;background:#070D19;color:#00E676;border:1px solid #1E293B;border-radius:6px;padding:5px;font-size:10.5px;"></textarea>
           <div style="display:flex;gap:4px;margin-top:4px;">
             <button id="_id_copy" style="flex:1;background:#1E293B;color:#fff;border:0;border-radius:6px;padding:5px;font-weight:700;">📋 Copy</button>
             <button id="_id_save" style="flex:1;background:#10B981;color:#000;border:0;border-radius:6px;padding:5px;font-weight:800;">💾 Save Pass</button>
@@ -673,15 +651,15 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
         </div>
 
         <div id="_b_ai" style="display:none;">
-          <input id="_ai_prompt" placeholder="Topic (optional)..." style="width:100%;box-sizing:border-box;background:#070D19;color:#fff;border:1px solid #A855F7;border-radius:5px;padding:4px;margin-bottom:4px;font-size:11px;">
-          <button id="_ai_go" style="width:100%;background:#7C3AED;color:#fff;border:0;border-radius:5px;padding:6px;margin-bottom:4px;font-weight:800;">✨ Generate Viral Post</button>
-          <textarea id="_ai_out" style="width:100%;height:68px;box-sizing:border-box;background:#070D19;color:#00E676;border:1px solid #1E293B;border-radius:5px;padding:4px;font-size:11px;"></textarea>
-          <button id="_ai_copy" style="width:100%;background:#10B981;color:#000;border:0;border-radius:5px;padding:5px;margin-top:4px;font-weight:800;">📋 Copy</button>
+          <input id="_ai_prompt" placeholder="Write prompt or topic..." style="width:100%;box-sizing:border-box;background:#070D19;color:#fff;border:1px solid #A855F7;border-radius:5px;padding:5px;margin-bottom:4px;font-size:11px;">
+          <button id="_ai_go" style="width:100%;background:linear-gradient(135deg,#7C3AED,#EC4899);color:#fff;border:0;border-radius:6px;padding:6px;margin-bottom:4px;font-weight:800;">✨ Generate (Online AI / Offline)</button>
+          <textarea id="_ai_out" style="width:100%;height:72px;box-sizing:border-box;background:#070D19;color:#00E676;border:1px solid #1E293B;border-radius:5px;padding:4px;font-size:11px;"></textarea>
+          <button id="_ai_copy" style="width:100%;background:#10B981;color:#000;border:0;border-radius:5px;padding:5px;margin-top:4px;font-weight:800;">📋 Copy Result</button>
         </div>
 
         <div id="_b_vid" style="display:none;">
-          <button id="_vid_scan" style="width:100%;background:#0284C7;color:#fff;border:0;border-radius:5px;padding:6px;margin-bottom:5px;font-weight:800;">🎬 Scan Playable MP4</button>
-          <div id="_vid_box" style="max-height:85px;overflow:auto;font-size:10px;color:#67E8F9;margin-bottom:4px;">Play video 2s then tap Scan...</div>
+          <button id="_vid_scan" style="width:100%;background:linear-gradient(135deg,#0284C7,#00E5FF);color:#000;border:0;border-radius:6px;padding:6px;margin-bottom:5px;font-weight:900;">🎬 Grab Direct video.twimg.com MP4</button>
+          <div id="_vid_box" style="max-height:110px;overflow:auto;font-size:10px;color:#67E8F9;">পোস্ট ওপেন করে বা ২ সেকেন্ড Play করে চাপ দাও...</div>
         </div>
 
         <div id="_b_tl" style="display:none;">
@@ -703,24 +681,24 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
     const fab = document.getElementById("_absr_fab");
     const panel = document.getElementById("_absr_panel");
 
-    function clampToViewport(rVal, bVal) {
+    function clamp(rV, bV) {
       const vw = Math.max(260, window.innerWidth || 360), vh = Math.max(400, window.innerHeight || 700);
-      const isOpen = panel.style.display !== "none";
-      const cr = Math.max(8, Math.min(isOpen ? Math.max(10, vw - 265) : Math.max(10, vw - 76), isNaN(rVal) ? 10 : rVal));
-      const cb = Math.max(64, Math.min(isOpen ? Math.max(70, vh - 300) : Math.max(70, vh - 110), isNaN(bVal) ? 86 : bVal));
+      const op = panel.style.display !== "none";
+      const cr = Math.max(8, Math.min(op ? Math.max(10, vw - 268) : Math.max(10, vw - 76), isNaN(rV) ? 10 : rV));
+      const cb = Math.max(64, Math.min(op ? Math.max(70, vh - 310) : Math.max(70, vh - 110), isNaN(bV) ? 86 : bV));
       wrap.style.right = cr + "px"; wrap.style.bottom = cb + "px";
       return { right: cr, bottom: cb };
     }
-    const savedPos = JSON.parse(localStorage.getItem("_absr_fab_pos") || '{"right":10,"bottom":86}');
-    clampToViewport(savedPos.right, savedPos.bottom);
-    window.addEventListener("resize", () => clampToViewport(parseFloat(wrap.style.right), parseFloat(wrap.style.bottom)));
+    const spPos = JSON.parse(localStorage.getItem("_absr_fab_pos") || '{"right":10,"bottom":86}');
+    clamp(spPos.right, spPos.bottom);
+    window.addEventListener("resize", () => clamp(parseFloat(wrap.style.right), parseFloat(wrap.style.bottom)));
 
-    let sx = 0, sy = 0, sr = 10, sb = 86, dragged = false;
-    fab.addEventListener("touchstart", e => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; sr = parseFloat(wrap.style.right) || 10; sb = parseFloat(wrap.style.bottom) || 86; dragged = false; }, { passive: true });
-    fab.addEventListener("touchmove", e => { const t = e.touches[0]; const dx = sx - t.clientX, dy = sy - t.clientY; if (Math.abs(dx) > 6 || Math.abs(dy) > 6) { dragged = true; clampToViewport(sr + dx, sb + dy); } }, { passive: true });
-    fab.addEventListener("touchend", () => { const c = clampToViewport(parseFloat(wrap.style.right), parseFloat(wrap.style.bottom)); if (dragged) localStorage.setItem("_absr_fab_pos", JSON.stringify(c)); });
-    fab.addEventListener("click", () => { if (!dragged) { panel.style.display = panel.style.display === "none" ? "block" : "none"; clampToViewport(parseFloat(wrap.style.right), parseFloat(wrap.style.bottom)); } });
-    document.getElementById("_absr_close").onclick = () => { panel.style.display = "none"; clampToViewport(parseFloat(wrap.style.right), parseFloat(wrap.style.bottom)); };
+    let sx = 0, sy = 0, sr = 10, sb = 86, dr = false;
+    fab.addEventListener("touchstart", e => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; sr = parseFloat(wrap.style.right) || 10; sb = parseFloat(wrap.style.bottom) || 86; dr = false; }, { passive: true });
+    fab.addEventListener("touchmove", e => { const t = e.touches[0]; const dx = sx - t.clientX, dy = sy - t.clientY; if (Math.abs(dx) > 6 || Math.abs(dy) > 6) { dr = true; clamp(sr + dx, sb + dy); } }, { passive: true });
+    fab.addEventListener("touchend", () => { const c = clamp(parseFloat(wrap.style.right), parseFloat(wrap.style.bottom)); if (dr) localStorage.setItem("_absr_fab_pos", JSON.stringify(c)); });
+    fab.addEventListener("click", () => { if (!dr) { panel.style.display = panel.style.display === "none" ? "block" : "none"; clamp(parseFloat(wrap.style.right), parseFloat(wrap.style.bottom)); } });
+    document.getElementById("_absr_close").onclick = () => { panel.style.display = "none"; clamp(parseFloat(wrap.style.right), parseFloat(wrap.style.bottom)); };
 
     const showTab = (id) => ["_b_id","_b_ai","_b_vid","_b_tl"].forEach(b => document.getElementById(b).style.display = b === id ? "block" : "none");
     document.getElementById("_t_id").onclick = () => showTab("_b_id");
@@ -729,48 +707,114 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
     document.getElementById("_t_tl").onclick = () => showTab("_b_tl");
 
     let curId = null;
-    document.getElementById("_id_gen").onclick = () => {
-      curId = offlineAiIdentity();
-      document.getElementById("_id_out").value = `Name: ${curId.name}\nUser: @${curId.user}\nDOB: ${curId.dob}\nPass: ${curId.pass}`;
-    };
-    document.getElementById("_id_copy").onclick = () => navigator.clipboard?.writeText(document.getElementById("_id_out").value);
-    document.getElementById("_id_save").onclick = () => {
-      if (!curId) return;
-      browser.runtime.sendMessage({ type: "CREDS_CAPTURED", pass: curId.pass }).catch(() => {});
-      alert("Password Saved (Real Email untouched) ✅");
-    };
+    document.getElementById("_id_gen").onclick = () => { curId = offlineAiIdentity(); document.getElementById("_id_out").value = `Name: ${curId.name}\nUser: @${curId.user}\nDOB: ${curId.dob}\nPass: ${curId.pass}`; };
+    document.getElementById("_id_copy").onclick = () => browser.runtime.sendMessage({ type: "COPY_TEXT", label: "ID", text: document.getElementById("_id_out").value }).catch(() => {});
+    document.getElementById("_id_save").onclick = () => { if (curId) { browser.runtime.sendMessage({ type: "CREDS_CAPTURED", pass: curId.pass }).catch(() => {}); alert("Password Saved ✅"); } };
     document.getElementById("_id_fill").onclick = () => {
       if (!curId) { curId = offlineAiIdentity(); document.getElementById("_id_out").value = `Name: ${curId.name}\nUser: @${curId.user}\nDOB: ${curId.dob}\nPass: ${curId.pass}`; }
-      const setVal = (el, val) => {
-        const proto = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value");
-        if (proto && proto.set) proto.set.call(el, val); else el.value = val;
+      const setV = (el, val) => {
+        const p = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value");
+        if (p && p.set) p.set.call(el, val); else el.value = val;
         el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true }));
       };
       document.querySelectorAll("input").forEach(el => {
         const k = ((el.name || "") + " " + (el.autocomplete || "") + " " + (el.placeholder || "")).toLowerCase();
-        if (el.type === "password" || k.includes("pass")) setVal(el, curId.pass);
-        else if (k.includes("name") && !k.includes("user")) setVal(el, curId.name);
-        else if (k.includes("user")) setVal(el, curId.user);
+        if (el.type === "password" || k.includes("pass")) setV(el, curId.pass);
+        else if (k.includes("name") && !k.includes("user")) setV(el, curId.name);
+        else if (k.includes("user")) setV(el, curId.user);
       });
     };
 
-    document.getElementById("_ai_go").onclick = () => { document.getElementById("_ai_out").value = offlineAiViralPost(document.getElementById("_ai_prompt").value); };
-    document.getElementById("_ai_copy").onclick = () => navigator.clipboard?.writeText(document.getElementById("_ai_out").value);
+    // ONLINE AI (Gemini / OpenAI / Groq / Custom) + INSTANT OFFLINE FALLBACK!
+    document.getElementById("_ai_go").onclick = async () => {
+      const prompt = document.getElementById("_ai_prompt").value.trim() || "Write a short viral X post hook under 120 characters";
+      const out = document.getElementById("_ai_out");
+      const key = (stg.aiKey || "").trim();
+      const prov = (stg.aiProvider || "gemini").toLowerCase();
+      const model = (stg.aiModel || "gemini-2.0-flash").trim();
+      const customUrl = (stg.aiUrl || "").trim();
 
+      if (key.length > 10) {
+        out.value = "🤖 Online AI generating...";
+        try {
+          if (prov === "gemini") {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+            const r = await fetch(url, {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+            });
+            const j = await r.json();
+            const txt = j.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (txt) { out.value = txt.trim(); return; }
+          } else {
+            const ep = customUrl || (prov === "groq" ? "https://api.groq.com/openai/v1/chat/completions" : "https://api.openai.com/v1/chat/completions");
+            const r = await fetch(ep, {
+              method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
+              body: JSON.stringify({ model: model || "gpt-4o-mini", messages: [{ role: "user", content: prompt }] })
+            });
+            const j = await r.json();
+            const txt = j.choices?.[0]?.message?.content;
+            if (txt) { out.value = txt.trim(); return; }
+          }
+        } catch (e) {}
+      }
+      out.value = offlineAiViralPost(prompt);
+    };
+    document.getElementById("_ai_copy").onclick = () => browser.runtime.sendMessage({ type: "COPY_TEXT", label: "AI Post", text: document.getElementById("_ai_out").value }).catch(() => {});
+
+    // DIRECT video.twimg.com MP4 EXTRACTOR (Syndication API + Clean Sniffer + Copy Link + Download!)
     document.getElementById("_vid_scan").onclick = async () => {
+      const box = document.getElementById("_vid_box");
+      box.innerHTML = "<div style='color:#FDE047;'>🔍 Direct video.twimg.com MP4 খোঁজা হচ্ছে...</div>";
+      const mp4s = [];
+
+      // Method 1: If on a Tweet page (/status/ID), fetch official highest-bitrate progressive MP4 from Syndication!
+      const idMatch = location.href.match(/status\/(\d{15,22})/);
+      if (idMatch && idMatch[1]) {
+        try {
+          const r = await fetch("https://cdn.syndication.twimg.com/tweet-result?id=" + idMatch[1] + "&lang=en");
+          const txt = await r.text();
+          const allTw = txt.match(/https?:\\?\/\\?\/video\.twimg\.com[^"'\s\\]+\.mp4[^"'\s\\]*/gi) || [];
+          for (const raw of allTw) {
+            const clean = raw.replace(/\\\//g, "/");
+            if (!mp4s.includes(clean)) mp4s.push(clean);
+          }
+        } catch (e) {}
+      }
+
+      // Method 2: Clean Sniffer from background.js
       const res = await browser.runtime.sendMessage({ type: "GET_VIDEOS_FROM_CONTENT" }).catch(() => ({}));
-      const mp4s = Array.isArray(res && res.mp4) ? [...res.mp4] : [];
+      if (res && Array.isArray(res.mp4)) {
+        for (const u of res.mp4) if (!mp4s.includes(u)) mp4s.push(u);
+      }
+
+      // Method 3: DOM <video> tags
       document.querySelectorAll("video, video source").forEach(el => {
         const src = el.currentSrc || el.src;
-        if (src && src.startsWith("http") && /\.mp4(\?|$)/i.test(src) && !mp4s.includes(src)) mp4s.unshift(src);
+        if (src && src.startsWith("http") && /\.mp4(\?|$)/i.test(src) && !mp4s.includes(src)) mp4s.push(src);
       });
-      const box = document.getElementById("_vid_box"); box.innerHTML = "";
-      if (!mp4s.length) { box.innerHTML = "<div style='color:#FDE047;'>ভিডিও ২ সেকেন্ড Play করে Scan দাও!</div>"; return; }
-      mp4s.forEach((v, i) => {
-        const a = document.createElement("button"); a.textContent = "📥 Playable MP4 #" + (i+1);
-        a.style.cssText = "display:block;width:100%;background:#059669;color:#fff;border:0;border-radius:4px;padding:5px;margin-bottom:4px;font-size:10px;font-weight:800;";
-        a.onclick = () => browser.runtime.sendMessage({ type: "DOWNLOAD_URL", url: v }).catch(() => {});
-        box.appendChild(a);
+
+      box.innerHTML = "";
+      if (!mp4s.length) {
+        box.innerHTML = "<div style='color:#FDA4AF;'>কোনো মেইন .mp4 পাওয়া যায়নি! সরাসরি ভিডিও পোস্টের ভেতরে ঢুকে (status/...) অথবা ২ সেকেন্ড Play করে Scan দাও।</div>";
+        return;
+      }
+
+      mp4s.slice(0, 6).forEach((v, i) => {
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;gap:4px;margin-bottom:5px;align-items:center;background:#070D19;padding:4px;border-radius:6px;border:1px solid #1E293B;";
+        const bCp = document.createElement("button");
+        bCp.textContent = "📋 Copy MP4 #" + (i + 1);
+        bCp.style.cssText = "flex:1;background:#F59E0B;color:#000;border:0;border-radius:5px;padding:5px;font-size:10px;font-weight:800;";
+        bCp.onclick = () => browser.runtime.sendMessage({ type: "COPY_TEXT", label: "MP4 Link #" + (i+1), text: v }).catch(() => {});
+
+        const bDl = document.createElement("button");
+        bDl.textContent = "📥 DL";
+        bDl.style.cssText = "background:#10B981;color:#000;border:0;border-radius:5px;padding:5px 8px;font-size:10px;font-weight:800;";
+        bDl.onclick = () => browser.runtime.sendMessage({ type: "DOWNLOAD_URL", url: v }).catch(() => {});
+
+        row.appendChild(bCp); row.appendChild(bDl);
+        box.appendChild(row);
       });
     };
 
@@ -781,8 +825,8 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
       if (autoTmr) { clearInterval(autoTmr); autoTmr = null; alert("AutoScroll OFF"); }
       else { autoTmr = setInterval(() => window.scrollBy(0, 180), 900); alert("AutoScroll ON 📜"); }
     };
-    document.getElementById("_tl_url").onclick = () => { navigator.clipboard?.writeText(location.href); alert("URL Copied ✅"); };
-    document.getElementById("_tl_rst").onclick = () => { wrap.style.transform = "scale(1)"; clampToViewport(10, 86); localStorage.removeItem("_absr_fab_pos"); };
+    document.getElementById("_tl_url").onclick = () => browser.runtime.sendMessage({ type: "COPY_TEXT", label: "URL", text: location.href }).catch(() => {});
+    document.getElementById("_tl_rst").onclick = () => { wrap.style.transform = "scale(1)"; clamp(10, 86); localStorage.removeItem("_absr_fab_pos"); };
     document.getElementById("_tl_bug").onclick = () => {
       const n = prompt("Bug Note:", "Issue");
       if (n !== null) { browser.runtime.sendMessage({ type: "BUG_SNAPSHOT", url: location.href, note: n }).catch(() => {}); alert("Saved ✅"); }
@@ -1107,9 +1151,13 @@ public class BrowserActivity extends Activity {
             cfg.put("profileId", profile.optString("id"));
             cfg.put("proxy", profile.optString("proxy", ""));
             cfg.put("dockEnabled", profile.optBoolean("dock_on", true));
-            cfg.put("adBlock", sp.getBoolean("global_adblock", true));
+            cfg.put("adBlock", sp.getBoolean("global_adblock", false));
             cfg.put("forceDark", forceDarkLocal);
-            cfg.put("globalScript", sp.getString("global_auto_script", ""));
+            cfg.put("globalScripts", ProfileStore.loadGlobalScripts(getApplicationContext()));
+            cfg.put("aiProvider", sp.getString("ai_provider", "gemini"));
+            cfg.put("aiKey", sp.getString("ai_key", ""));
+            cfg.put("aiModel", sp.getString("ai_model", "gemini-2.0-flash"));
+            cfg.put("aiUrl", sp.getString("ai_url", ""));
             cfg.put("bookmarklets", ProfileStore.loadBookmarklets(getApplicationContext()));
             cfg.put("hotPatchCode", AppPaths.readHotPatchCode(getApplicationContext()));
             SessionManager.setAndPostConfig(cfg);
@@ -1188,6 +1236,10 @@ public class BrowserActivity extends Activity {
                     activeSession.tabs.get(activeSession.activeTabIdx).loadUri("https://x.com/home");
                 }
             });
+        } else if ("COPY_TEXT".equals(type)) {
+            final String lbl = m.optString("label", "Copied");
+            final String txt = m.optString("text", "");
+            safeUi(() -> copyClip(lbl, txt));
         } else if ("DOWNLOAD_URL".equals(type)) {
             final String u = m.optString("url", "");
             if (!u.isEmpty()) safeUi(() -> triggerSafeDownload(u));
@@ -2313,7 +2365,7 @@ public class MainActivity extends Activity {
         blp.setMargins(0, 0, dp(9), 0); badge.setLayoutParams(blp);
 
         TextView title = new TextView(this);
-        title.setText("ANTI BSR 2.1 (FF)");
+        title.setText("ANTI BSR 2.1");
         title.setSingleLine(true); title.setTextColor(Color.parseColor(accent()));
         title.setTextSize(spf(13.5f)); title.setTypeface(null, Typeface.BOLD);
         title.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -2804,7 +2856,9 @@ public class MainActivity extends Activity {
         contentContainer.addView(actionCard("🌐 Master Global Stealth (Apply to ALL)", "Unique Updated Firefox UA, WebRTC, AdBlock & Start URL", v -> showMasterGlobalDialog()));
         contentContainer.addView(actionCard("📂 Folder & Hot-Patch Paths", AppPaths.getWorkspaceDir(this).getAbsolutePath(), v -> showPathsDialog()));
         contentContainer.addView(actionCard("🎨 3D UI, Sound & Motivation Studio", "Themes, Accent, Click Sound & Motivation Panel", v -> showUiCustomizerDialog()));
-        contentContainer.addView(actionCard("⚡ Backup Guard (5-Limit) & Firebase", "Backup Limit & Firebase URL", v -> showEngineSettings()));
+        contentContainer.addView(actionCard("📜 Unlimited Global Auto-Scripts (Card Manager)", "৫০/১০০/২০০+ কাস্টম স্ক্রিপ্ট কার্ড আকারে অ্যাড ও অন/অফ করো (সব প্রোফাইলে চলবে)", v -> showGlobalScriptsManager()));
+        contentContainer.addView(actionCard("🤖 Online AI Setup (Gemini / OpenAI / Groq)", "একবার API Key সেট করলে সব প্রোফাইলের ডকে Online AI চলবে", v -> showAiApiSettings()));
+        contentContainer.addView(actionCard("⚡ Backup Guard, Max Windows & Firebase", "৫ অ্যাকাউন্ট লিমিট, আলাদা উইন্ডো লিমিট ও Firebase Cloud", v -> showEngineSettings()));
         contentContainer.addView(actionCard("☁️ Firebase Cloud Sync", "Upload / Restore Profiles", v -> showFirebaseSyncDialog()));
         contentContainer.addView(actionCard("🗜️ Full ZIP Backup & Restore", "Export / Import ZIP", v -> showZipBackupDialog()));
     }
@@ -2836,7 +2890,7 @@ public class MainActivity extends Activity {
         spPre.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"🎲 Unique Updated Firefox UA", "🟢 Pure Native Device UA"}));
         final EditText etUrl = mkEdit("Start URL", sp.getString("global_start_url", "https://x.com"));
         final CheckBox cbW = new CheckBox(this); cbW.setText("Block WebRTC Leak"); cbW.setChecked(sp.getBoolean("global_webrtc_off", true));
-        final CheckBox cbA = new CheckBox(this); cbA.setText("Built-in AdBlock"); cbA.setChecked(sp.getBoolean("global_adblock", true));
+        final CheckBox cbA = new CheckBox(this); cbA.setText("Built-in AdBlock"); cbA.setChecked(sp.getBoolean("global_adblock", false));
         final CheckBox cbD = new CheckBox(this); cbD.setText("Floating 2.1 Dock"); cbD.setChecked(sp.getBoolean("global_dock_on", true));
         lay.addView(spPre); lay.addView(etUrl); lay.addView(cbW); lay.addView(cbA); lay.addView(cbD); sv.addView(lay);
         new AlertDialog.Builder(this).setTitle("🌐 Master Global Control").setView(sv).setPositiveButton("Apply All", (d, w) -> {
@@ -2950,7 +3004,7 @@ public class MainActivity extends Activity {
 
     private void showBulkEditSelectedDialog() {
         if (selectedIds.isEmpty()) return;
-        String[] actions = {"🌐 Assign Proxies", "🎲 Rotate Firefox UA", "📁 Move Folder", "🔍 4-API Check", "📄 Export CSV", "🗑️ Move to Trash", "🍪 Bulk Assign auth_token (1 per line)", "🔗 Bulk Change Start URL"};
+        String[] actions = {"🌐 Assign Proxies", "🎲 Rotate Firefox UA", "📁 Move Folder", "🔍 4-API Check", "📄 Export CSV", "🗑️ Move to Trash", "🍪 Bulk Assign auth_token", "🔗 Bulk Start URL", "📌 Bulk Pin/Unpin", "🟢 Bulk Reset to Native UA"};
         new AlertDialog.Builder(this).setTitle("⚡ Bulk Edit (" + selectedIds.size() + ")").setItems(actions, (d, w) -> {
             if (w == 0) {
                 final EditText et = new EditText(this); et.setHint("1 proxy per line"); et.setMinLines(4);
@@ -3200,6 +3254,110 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {}
         }
     }
+
+    private void showGlobalScriptsManager() {
+        final JSONArray scripts = ProfileStore.loadGlobalScripts(this);
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(Color.parseColor("#070D19"));
+        LinearLayout lay = new LinearLayout(this);
+        lay.setOrientation(LinearLayout.VERTICAL);
+        lay.setPadding(dp(12), dp(12), dp(12), dp(12));
+        final AlertDialog dlg = new AlertDialog.Builder(this).setView(sv).create();
+
+        Button bAdd = new Button(this);
+        bAdd.setText("➕ ADD NEW GLOBAL SCRIPT (" + scripts.length() + " Saved)");
+        bAdd.setTextColor(Color.BLACK); bAdd.setTextSize(12.5f); bAdd.setTypeface(null, Typeface.BOLD);
+        bAdd.setBackground(btn3DBox("#34FA92", "#00C853", null, 12));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
+        alp.setMargins(0, 0, 0, dp(10)); bAdd.setLayoutParams(alp);
+        bAdd.setOnClickListener(v -> { dlg.dismiss(); editGlobalScriptCard(-1); });
+        lay.addView(bAdd);
+
+        String[][] colors = { {"#0EA5E9","#0369A1"}, {"#8B5CF6","#5B21B6"}, {"#10B981","#047857"}, {"#F59E0B","#B45309"}, {"#EC4899","#9D174D"} };
+        for (int i = 0; i < scripts.length(); i++) {
+            final int si = i;
+            JSONObject s = scripts.optJSONObject(i); if (s == null) continue;
+            boolean on = s.optBoolean("enabled", true);
+            String[] col = on ? colors[i % colors.length] : new String[]{"#334155","#1E293B"};
+
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.HORIZONTAL); card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setBackground(btn3DBox(col[0], col[1], "#44FFFFFF", 13));
+            card.setPadding(dp(10), dp(10), dp(8), dp(10));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            clp.setMargins(0, 0, 0, dp(7)); card.setLayoutParams(clp);
+
+            TextView tv = new TextView(this);
+            tv.setText((on ? "🟢 " : "⚫ ") + (i + 1) + ". " + s.optString("name", "Script #" + (i+1)));
+            tv.setTextColor(Color.WHITE); tv.setTextSize(12f); tv.setTypeface(null, Typeface.BOLD);
+            tv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            tv.setOnClickListener(v -> { dlg.dismiss(); editGlobalScriptCard(si); });
+
+            Button bTog = miniBtn(on ? "ON" : "OFF", on ? "#00E676" : "#475569", on ? "#059669" : "#334155", v -> {
+                try { s.put("enabled", !on); scripts.put(si, s); ProfileStore.saveGlobalScripts(this, scripts); dlg.dismiss(); showGlobalScriptsManager(); } catch (Exception ignored) {}
+            });
+            bTog.setTextColor(on ? Color.BLACK : Color.WHITE);
+            card.addView(tv); card.addView(bTog);
+            lay.addView(card);
+        }
+
+        Button bCls = miniBtn("✕ Close", "#E11D48", "#9F1239", v -> dlg.dismiss());
+        lay.addView(bCls);
+        sv.addView(lay);
+        dlg.show();
+    }
+
+    private void editGlobalScriptCard(final int idx) {
+        final JSONArray scripts = ProfileStore.loadGlobalScripts(this);
+        JSONObject cur = idx >= 0 ? scripts.optJSONObject(idx) : null;
+        ScrollView sv = new ScrollView(this);
+        LinearLayout lay = new LinearLayout(this); lay.setOrientation(LinearLayout.VERTICAL); lay.setPadding(dp(14), dp(12), dp(14), dp(12));
+        final EditText etN = mkEdit("Script Name (e.g. Auto-Like / Custom Hook)", cur != null ? cur.optString("name") : "");
+        final EditText etC = mkEdit("Paste JS Code here...", cur != null ? cur.optString("code") : "");
+        etC.setMinLines(5);
+        lay.addView(etN); lay.addView(etC); sv.addView(lay);
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(idx >= 0 ? "✏️ Edit Script" : "➕ New Global Script").setView(sv)
+            .setPositiveButton("Save Script", (d, w) -> {
+                try {
+                    JSONObject o = new JSONObject().put("name", etN.getText().toString().trim()).put("code", etC.getText().toString().trim()).put("enabled", true);
+                    if (idx >= 0) scripts.put(idx, o); else scripts.put(o);
+                    ProfileStore.saveGlobalScripts(this, scripts);
+                    Toast.makeText(this, "Global Script Saved (" + scripts.length() + ") ✅", Toast.LENGTH_SHORT).show();
+                    showGlobalScriptsManager();
+                } catch (Exception ignored) {}
+            }).setNegativeButton("Cancel", null);
+        if (idx >= 0) b.setNeutralButton("🗑️ Delete", (d, w) -> { scripts.remove(idx); ProfileStore.saveGlobalScripts(this, scripts); showGlobalScriptsManager(); });
+        b.show();
+    }
+
+    private void showAiApiSettings() {
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(Color.parseColor("#070D19"));
+        LinearLayout lay = new LinearLayout(this); lay.setOrientation(LinearLayout.VERTICAL); lay.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        final Spinner spProv = new Spinner(this);
+        final String[] provs = {"gemini", "openai", "groq", "custom"};
+        spProv.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"✨ Google Gemini API (Recommended)", "🤖 OpenAI API", "⚡ Groq Fast API", "🌐 Custom OpenAI-Compatible URL"}));
+        String curP = sp.getString("ai_provider", "gemini");
+        for (int i = 0; i < provs.length; i++) if (provs[i].equals(curP)) spProv.setSelection(i);
+
+        final EditText etKey = mkEdit("Paste API Key (Applies to ALL Profiles)", sp.getString("ai_key", ""));
+        final EditText etMod = mkEdit("Model (e.g. gemini-2.0-flash / gpt-4o-mini)", sp.getString("ai_model", "gemini-2.0-flash"));
+        final EditText etUrl = mkEdit("Custom Endpoint URL (only if Custom)", sp.getString("ai_url", ""));
+        etKey.setTextColor(Color.WHITE); etMod.setTextColor(Color.WHITE); etUrl.setTextColor(Color.WHITE);
+        etKey.setHintTextColor(Color.parseColor("#94A3B8")); etMod.setHintTextColor(Color.parseColor("#94A3B8")); etUrl.setHintTextColor(Color.parseColor("#94A3B8"));
+
+        lay.addView(spProv); lay.addView(etKey); lay.addView(etMod); lay.addView(etUrl); sv.addView(lay);
+        new AlertDialog.Builder(this).setTitle("🤖 Online AI Setup (All Profiles)").setView(sv)
+            .setPositiveButton("Save AI Config", (d, w) -> {
+                sp.edit().putString("ai_provider", provs[spProv.getSelectedItemPosition()])
+                    .putString("ai_key", etKey.getText().toString().trim())
+                    .putString("ai_model", etMod.getText().toString().trim())
+                    .putString("ai_url", etUrl.getText().toString().trim()).apply();
+                Toast.makeText(this, "Online AI Saved for ALL Profiles ✅", Toast.LENGTH_LONG).show();
+            }).setNegativeButton("Cancel", null).show();
+    }
+
 }
 BK_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR21_MAINACTIVITY_JAVA
 
@@ -3308,6 +3466,14 @@ public class ProfileStore {
     public static void saveProfiles(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "profiles.json"), arr); }
     public static JSONArray loadProxies(Context ctx) { return loadArray(new File(getInternalRoot(ctx), "proxies.json")); }
     public static void saveProxies(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "proxies.json"), arr); }
+    
+    public static JSONArray loadGlobalScripts(Context ctx) {
+        return loadArray(new File(getInternalRoot(ctx), "global_scripts.json"));
+    }
+    public static void saveGlobalScripts(Context ctx, JSONArray arr) {
+        saveArray(new File(getInternalRoot(ctx), "global_scripts.json"), arr);
+    }
+
     public static JSONArray loadTrash(Context ctx) { return loadArray(new File(getInternalRoot(ctx), "trash.json")); }
     public static void saveTrash(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "trash.json"), arr); }
 

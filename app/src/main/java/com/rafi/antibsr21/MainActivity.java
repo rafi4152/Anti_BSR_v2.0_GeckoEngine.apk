@@ -256,7 +256,7 @@ public class MainActivity extends Activity {
         blp.setMargins(0, 0, dp(9), 0); badge.setLayoutParams(blp);
 
         TextView title = new TextView(this);
-        title.setText("ANTI BSR 2.1 (FF)");
+        title.setText("ANTI BSR 2.1");
         title.setSingleLine(true); title.setTextColor(Color.parseColor(accent()));
         title.setTextSize(spf(13.5f)); title.setTypeface(null, Typeface.BOLD);
         title.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -747,7 +747,9 @@ public class MainActivity extends Activity {
         contentContainer.addView(actionCard("🌐 Master Global Stealth (Apply to ALL)", "Unique Updated Firefox UA, WebRTC, AdBlock & Start URL", v -> showMasterGlobalDialog()));
         contentContainer.addView(actionCard("📂 Folder & Hot-Patch Paths", AppPaths.getWorkspaceDir(this).getAbsolutePath(), v -> showPathsDialog()));
         contentContainer.addView(actionCard("🎨 3D UI, Sound & Motivation Studio", "Themes, Accent, Click Sound & Motivation Panel", v -> showUiCustomizerDialog()));
-        contentContainer.addView(actionCard("⚡ Backup Guard (5-Limit) & Firebase", "Backup Limit & Firebase URL", v -> showEngineSettings()));
+        contentContainer.addView(actionCard("📜 Unlimited Global Auto-Scripts (Card Manager)", "৫০/১০০/২০০+ কাস্টম স্ক্রিপ্ট কার্ড আকারে অ্যাড ও অন/অফ করো (সব প্রোফাইলে চলবে)", v -> showGlobalScriptsManager()));
+        contentContainer.addView(actionCard("🤖 Online AI Setup (Gemini / OpenAI / Groq)", "একবার API Key সেট করলে সব প্রোফাইলের ডকে Online AI চলবে", v -> showAiApiSettings()));
+        contentContainer.addView(actionCard("⚡ Backup Guard, Max Windows & Firebase", "৫ অ্যাকাউন্ট লিমিট, আলাদা উইন্ডো লিমিট ও Firebase Cloud", v -> showEngineSettings()));
         contentContainer.addView(actionCard("☁️ Firebase Cloud Sync", "Upload / Restore Profiles", v -> showFirebaseSyncDialog()));
         contentContainer.addView(actionCard("🗜️ Full ZIP Backup & Restore", "Export / Import ZIP", v -> showZipBackupDialog()));
     }
@@ -779,7 +781,7 @@ public class MainActivity extends Activity {
         spPre.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"🎲 Unique Updated Firefox UA", "🟢 Pure Native Device UA"}));
         final EditText etUrl = mkEdit("Start URL", sp.getString("global_start_url", "https://x.com"));
         final CheckBox cbW = new CheckBox(this); cbW.setText("Block WebRTC Leak"); cbW.setChecked(sp.getBoolean("global_webrtc_off", true));
-        final CheckBox cbA = new CheckBox(this); cbA.setText("Built-in AdBlock"); cbA.setChecked(sp.getBoolean("global_adblock", true));
+        final CheckBox cbA = new CheckBox(this); cbA.setText("Built-in AdBlock"); cbA.setChecked(sp.getBoolean("global_adblock", false));
         final CheckBox cbD = new CheckBox(this); cbD.setText("Floating 2.1 Dock"); cbD.setChecked(sp.getBoolean("global_dock_on", true));
         lay.addView(spPre); lay.addView(etUrl); lay.addView(cbW); lay.addView(cbA); lay.addView(cbD); sv.addView(lay);
         new AlertDialog.Builder(this).setTitle("🌐 Master Global Control").setView(sv).setPositiveButton("Apply All", (d, w) -> {
@@ -893,7 +895,7 @@ public class MainActivity extends Activity {
 
     private void showBulkEditSelectedDialog() {
         if (selectedIds.isEmpty()) return;
-        String[] actions = {"🌐 Assign Proxies", "🎲 Rotate Firefox UA", "📁 Move Folder", "🔍 4-API Check", "📄 Export CSV", "🗑️ Move to Trash", "🍪 Bulk Assign auth_token (1 per line)", "🔗 Bulk Change Start URL"};
+        String[] actions = {"🌐 Assign Proxies", "🎲 Rotate Firefox UA", "📁 Move Folder", "🔍 4-API Check", "📄 Export CSV", "🗑️ Move to Trash", "🍪 Bulk Assign auth_token", "🔗 Bulk Start URL", "📌 Bulk Pin/Unpin", "🟢 Bulk Reset to Native UA"};
         new AlertDialog.Builder(this).setTitle("⚡ Bulk Edit (" + selectedIds.size() + ")").setItems(actions, (d, w) -> {
             if (w == 0) {
                 final EditText et = new EditText(this); et.setHint("1 proxy per line"); et.setMinLines(4);
@@ -1143,4 +1145,108 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {}
         }
     }
+
+    private void showGlobalScriptsManager() {
+        final JSONArray scripts = ProfileStore.loadGlobalScripts(this);
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(Color.parseColor("#070D19"));
+        LinearLayout lay = new LinearLayout(this);
+        lay.setOrientation(LinearLayout.VERTICAL);
+        lay.setPadding(dp(12), dp(12), dp(12), dp(12));
+        final AlertDialog dlg = new AlertDialog.Builder(this).setView(sv).create();
+
+        Button bAdd = new Button(this);
+        bAdd.setText("➕ ADD NEW GLOBAL SCRIPT (" + scripts.length() + " Saved)");
+        bAdd.setTextColor(Color.BLACK); bAdd.setTextSize(12.5f); bAdd.setTypeface(null, Typeface.BOLD);
+        bAdd.setBackground(btn3DBox("#34FA92", "#00C853", null, 12));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
+        alp.setMargins(0, 0, 0, dp(10)); bAdd.setLayoutParams(alp);
+        bAdd.setOnClickListener(v -> { dlg.dismiss(); editGlobalScriptCard(-1); });
+        lay.addView(bAdd);
+
+        String[][] colors = { {"#0EA5E9","#0369A1"}, {"#8B5CF6","#5B21B6"}, {"#10B981","#047857"}, {"#F59E0B","#B45309"}, {"#EC4899","#9D174D"} };
+        for (int i = 0; i < scripts.length(); i++) {
+            final int si = i;
+            JSONObject s = scripts.optJSONObject(i); if (s == null) continue;
+            boolean on = s.optBoolean("enabled", true);
+            String[] col = on ? colors[i % colors.length] : new String[]{"#334155","#1E293B"};
+
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.HORIZONTAL); card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setBackground(btn3DBox(col[0], col[1], "#44FFFFFF", 13));
+            card.setPadding(dp(10), dp(10), dp(8), dp(10));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            clp.setMargins(0, 0, 0, dp(7)); card.setLayoutParams(clp);
+
+            TextView tv = new TextView(this);
+            tv.setText((on ? "🟢 " : "⚫ ") + (i + 1) + ". " + s.optString("name", "Script #" + (i+1)));
+            tv.setTextColor(Color.WHITE); tv.setTextSize(12f); tv.setTypeface(null, Typeface.BOLD);
+            tv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            tv.setOnClickListener(v -> { dlg.dismiss(); editGlobalScriptCard(si); });
+
+            Button bTog = miniBtn(on ? "ON" : "OFF", on ? "#00E676" : "#475569", on ? "#059669" : "#334155", v -> {
+                try { s.put("enabled", !on); scripts.put(si, s); ProfileStore.saveGlobalScripts(this, scripts); dlg.dismiss(); showGlobalScriptsManager(); } catch (Exception ignored) {}
+            });
+            bTog.setTextColor(on ? Color.BLACK : Color.WHITE);
+            card.addView(tv); card.addView(bTog);
+            lay.addView(card);
+        }
+
+        Button bCls = miniBtn("✕ Close", "#E11D48", "#9F1239", v -> dlg.dismiss());
+        lay.addView(bCls);
+        sv.addView(lay);
+        dlg.show();
+    }
+
+    private void editGlobalScriptCard(final int idx) {
+        final JSONArray scripts = ProfileStore.loadGlobalScripts(this);
+        JSONObject cur = idx >= 0 ? scripts.optJSONObject(idx) : null;
+        ScrollView sv = new ScrollView(this);
+        LinearLayout lay = new LinearLayout(this); lay.setOrientation(LinearLayout.VERTICAL); lay.setPadding(dp(14), dp(12), dp(14), dp(12));
+        final EditText etN = mkEdit("Script Name (e.g. Auto-Like / Custom Hook)", cur != null ? cur.optString("name") : "");
+        final EditText etC = mkEdit("Paste JS Code here...", cur != null ? cur.optString("code") : "");
+        etC.setMinLines(5);
+        lay.addView(etN); lay.addView(etC); sv.addView(lay);
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(idx >= 0 ? "✏️ Edit Script" : "➕ New Global Script").setView(sv)
+            .setPositiveButton("Save Script", (d, w) -> {
+                try {
+                    JSONObject o = new JSONObject().put("name", etN.getText().toString().trim()).put("code", etC.getText().toString().trim()).put("enabled", true);
+                    if (idx >= 0) scripts.put(idx, o); else scripts.put(o);
+                    ProfileStore.saveGlobalScripts(this, scripts);
+                    Toast.makeText(this, "Global Script Saved (" + scripts.length() + ") ✅", Toast.LENGTH_SHORT).show();
+                    showGlobalScriptsManager();
+                } catch (Exception ignored) {}
+            }).setNegativeButton("Cancel", null);
+        if (idx >= 0) b.setNeutralButton("🗑️ Delete", (d, w) -> { scripts.remove(idx); ProfileStore.saveGlobalScripts(this, scripts); showGlobalScriptsManager(); });
+        b.show();
+    }
+
+    private void showAiApiSettings() {
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(Color.parseColor("#070D19"));
+        LinearLayout lay = new LinearLayout(this); lay.setOrientation(LinearLayout.VERTICAL); lay.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        final Spinner spProv = new Spinner(this);
+        final String[] provs = {"gemini", "openai", "groq", "custom"};
+        spProv.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"✨ Google Gemini API (Recommended)", "🤖 OpenAI API", "⚡ Groq Fast API", "🌐 Custom OpenAI-Compatible URL"}));
+        String curP = sp.getString("ai_provider", "gemini");
+        for (int i = 0; i < provs.length; i++) if (provs[i].equals(curP)) spProv.setSelection(i);
+
+        final EditText etKey = mkEdit("Paste API Key (Applies to ALL Profiles)", sp.getString("ai_key", ""));
+        final EditText etMod = mkEdit("Model (e.g. gemini-2.0-flash / gpt-4o-mini)", sp.getString("ai_model", "gemini-2.0-flash"));
+        final EditText etUrl = mkEdit("Custom Endpoint URL (only if Custom)", sp.getString("ai_url", ""));
+        etKey.setTextColor(Color.WHITE); etMod.setTextColor(Color.WHITE); etUrl.setTextColor(Color.WHITE);
+        etKey.setHintTextColor(Color.parseColor("#94A3B8")); etMod.setHintTextColor(Color.parseColor("#94A3B8")); etUrl.setHintTextColor(Color.parseColor("#94A3B8"));
+
+        lay.addView(spProv); lay.addView(etKey); lay.addView(etMod); lay.addView(etUrl); sv.addView(lay);
+        new AlertDialog.Builder(this).setTitle("🤖 Online AI Setup (All Profiles)").setView(sv)
+            .setPositiveButton("Save AI Config", (d, w) -> {
+                sp.edit().putString("ai_provider", provs[spProv.getSelectedItemPosition()])
+                    .putString("ai_key", etKey.getText().toString().trim())
+                    .putString("ai_model", etMod.getText().toString().trim())
+                    .putString("ai_url", etUrl.getText().toString().trim()).apply();
+                Toast.makeText(this, "Online AI Saved for ALL Profiles ✅", Toast.LENGTH_LONG).show();
+            }).setNegativeButton("Cancel", null).show();
+    }
+
 }

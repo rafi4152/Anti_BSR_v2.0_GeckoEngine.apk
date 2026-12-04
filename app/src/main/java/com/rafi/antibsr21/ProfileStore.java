@@ -101,6 +101,14 @@ public class ProfileStore {
     public static void saveProfiles(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "profiles.json"), arr); }
     public static JSONArray loadProxies(Context ctx) { return loadArray(new File(getInternalRoot(ctx), "proxies.json")); }
     public static void saveProxies(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "proxies.json"), arr); }
+    
+    public static JSONArray loadGlobalScripts(Context ctx) {
+        return loadArray(new File(getInternalRoot(ctx), "global_scripts.json"));
+    }
+    public static void saveGlobalScripts(Context ctx, JSONArray arr) {
+        saveArray(new File(getInternalRoot(ctx), "global_scripts.json"), arr);
+    }
+
     public static JSONArray loadTrash(Context ctx) { return loadArray(new File(getInternalRoot(ctx), "trash.json")); }
     public static void saveTrash(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "trash.json"), arr); }
 

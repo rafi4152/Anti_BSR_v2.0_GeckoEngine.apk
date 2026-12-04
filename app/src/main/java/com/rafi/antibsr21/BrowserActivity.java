@@ -167,9 +167,13 @@ public class BrowserActivity extends Activity {
             cfg.put("profileId", profile.optString("id"));
             cfg.put("proxy", profile.optString("proxy", ""));
             cfg.put("dockEnabled", profile.optBoolean("dock_on", true));
-            cfg.put("adBlock", sp.getBoolean("global_adblock", true));
+            cfg.put("adBlock", sp.getBoolean("global_adblock", false));
             cfg.put("forceDark", forceDarkLocal);
-            cfg.put("globalScript", sp.getString("global_auto_script", ""));
+            cfg.put("globalScripts", ProfileStore.loadGlobalScripts(getApplicationContext()));
+            cfg.put("aiProvider", sp.getString("ai_provider", "gemini"));
+            cfg.put("aiKey", sp.getString("ai_key", ""));
+            cfg.put("aiModel", sp.getString("ai_model", "gemini-2.0-flash"));
+            cfg.put("aiUrl", sp.getString("ai_url", ""));
             cfg.put("bookmarklets", ProfileStore.loadBookmarklets(getApplicationContext()));
             cfg.put("hotPatchCode", AppPaths.readHotPatchCode(getApplicationContext()));
             SessionManager.setAndPostConfig(cfg);
@@ -248,6 +252,10 @@ public class BrowserActivity extends Activity {
                     activeSession.tabs.get(activeSession.activeTabIdx).loadUri("https://x.com/home");
                 }
             });
+        } else if ("COPY_TEXT".equals(type)) {
+            final String lbl = m.optString("label", "Copied");
+            final String txt = m.optString("text", "");
+            safeUi(() -> copyClip(lbl, txt));
         } else if ("DOWNLOAD_URL".equals(type)) {
             final String u = m.optString("url", "");
             if (!u.isEmpty()) safeUi(() -> triggerSafeDownload(u));

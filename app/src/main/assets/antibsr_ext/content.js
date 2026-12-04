@@ -2,6 +2,7 @@
   if (window.__antiBsrV21) return;
   window.__antiBsrV21 = true;
 
+  // Capture REAL typed credentials (blur + change)
   let capTimer = null;
   function captureFromInput(el) {
     try {
@@ -33,7 +34,7 @@
     const uname = (f + l + Math.floor(100 + Math.random()*8999)).toLowerCase().slice(0, 14);
     const yr = 1990 + Math.floor(Math.random()*13), mn = 1 + Math.floor(Math.random()*12), dy = 1 + Math.floor(Math.random()*28);
     const pass = f.slice(0,2) + "#" + Math.floor(100000 + Math.random()*899999) + l.slice(0,2).toLowerCase() + "!";
-    return { name: f + " " + l, user: uname, dob: `${months[mn-1]} ${dy}, ${yr}`, pass, email: uname + "@duck.com" };
+    return { name: f + " " + l, user: uname, dob: `${months[mn-1]} ${dy}, ${yr}`, pass };
   }
 
   function offlineAiViralPost(topic) {
@@ -49,6 +50,58 @@
     return t ? (t + " — " + h) : h;
   }
 
+  // STRICT 3-LAYER OWN-ACCOUNT USERNAME DETECTOR (NEVER picks other people's handles!)
+  async function detectOwnXUsername() {
+    const reserved = new Set(["home","explore","notifications","messages","i","settings","compose","search","login","signup","tos","privacy","bookmarks","lists","communities","jobs","grok"]);
+    let lastSent = "";
+    const emit = (u) => {
+      const clean = (u || "").replace(/^@/, "").trim();
+      if (/^[A-Za-z0-9_]{2,15}$/.test(clean) && !reserved.has(clean.toLowerCase()) && clean !== lastSent) {
+        lastSent = clean;
+        browser.runtime.sendMessage({ type: "USER_DETECTED", user: clean }).catch(() => {});
+      }
+    };
+
+    // LAYER 1 (100% Exact Official Logged-In Account API using active session ct0 cookie!)
+    try {
+      const ct0Match = document.cookie.match(/(?:^|;\s*)ct0=([^;]+)/);
+      if (ct0Match && ct0Match[1]) {
+        const res = await fetch("https://x.com/i/api/1.1/account/settings.json", {
+          credentials: "include",
+          headers: {
+            "authorization": "Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA",
+            "x-csrf-token": ct0Match[1],
+            "x-twitter-active-user": "yes",
+            "x-twitter-auth-type": "OAuth2Session"
+          }
+        });
+        if (res.ok) {
+          const j = await res.json();
+          if (j && j.screen_name) { emit(j.screen_name); return; }
+        }
+      }
+    } catch (e) {}
+
+    // LAYER 2 & 3 (Strict Own-Profile Navigation Elements ONLY — never timeline tweets!)
+    let tries = 0;
+    const tmr = setInterval(() => {
+      tries++;
+      try {
+        const sw = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
+        if (sw && sw.innerText) {
+          const m = sw.innerText.match(/@([A-Za-z0-9_]{2,15})/);
+          if (m && m[1]) { emit(m[1]); clearInterval(tmr); return; }
+        }
+        const pl = document.querySelector('a[data-testid="AppTabBar_Profile_Link"],a[data-testid="DashButton_ProfileIcon_Link"]');
+        if (pl && pl.getAttribute("href")) {
+          const seg = pl.getAttribute("href").replace(/^\//, "").split("/")[0];
+          if (seg) { emit(seg); clearInterval(tmr); return; }
+        }
+      } catch (e) {}
+      if (tries >= 8) clearInterval(tmr);
+    }, 2200);
+  }
+
   async function boot() {
     if (!document.body || document.getElementById("_absr_dock")) return;
     const stg = await browser.runtime.sendMessage({ type: "GET_DOCK_DATA" }).catch(() => ({}));
@@ -60,38 +113,17 @@
       (document.head || document.documentElement).appendChild(st);
     }
 
-    if (stg && stg.globalScript && stg.globalScript.trim().length > 5) {
-      try { (new Function(stg.globalScript))(); } catch (e) {}
+    // Run ALL Enabled Unlimited Global Auto-Scripts safely!
+    if (stg && Array.isArray(stg.globalScripts)) {
+      for (const sc of stg.globalScripts) {
+        if (sc && sc.enabled !== false && sc.code && sc.code.trim().length > 2) {
+          try { (new Function(sc.code))(); } catch (e) {}
+        }
+      }
     }
 
     const isX = /(^|\.)(x|twitter)\.com$/i.test(location.hostname);
-    if (isX) {
-      const reserved = new Set(["home","explore","notifications","messages","i","settings","compose","search","login","signup","tos","privacy","bookmarks","lists","communities"]);
-      let tries = 0;
-      const tmr = setInterval(() => {
-        tries++;
-        try {
-          let found = "";
-          const sw = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
-          if (sw && sw.innerText) {
-            const m = sw.innerText.match(/@([A-Za-z0-9_]{2,15})/);
-            if (m && m[1] && !reserved.has(m[1].toLowerCase())) found = m[1];
-          }
-          if (!found) {
-            const pl = document.querySelector('a[data-testid="AppTabBar_Profile_Link"],a[data-testid="DashButton_ProfileIcon_Link"]');
-            if (pl && pl.getAttribute("href")) {
-              const seg = pl.getAttribute("href").replace(/^\//, "").split("/")[0];
-              if (/^[A-Za-z0-9_]{2,15}$/.test(seg) && !reserved.has(seg.toLowerCase())) found = seg;
-            }
-          }
-          if (found) {
-            browser.runtime.sendMessage({ type: "USER_DETECTED", user: found }).catch(() => {});
-            clearInterval(tmr);
-          }
-        } catch (e) {}
-        if (tries >= 6) clearInterval(tmr);
-      }, 2800);
-    }
+    if (isX) detectOwnXUsername();
 
     if (stg && stg.hotPatchCode && stg.hotPatchCode.trim().length > 20) {
       try {
@@ -103,10 +135,10 @@
     }
 
     if (stg && stg.dockEnabled === false) return;
-    mountDock();
+    mountDock(stg || {});
   }
 
-  function mountDock() {
+  function mountDock(stg) {
     if (document.getElementById("_absr_dock")) return;
     const uiPref = JSON.parse(localStorage.getItem("_absr_ui_pref") || '{"scale":1,"opacity":0.95}');
 
@@ -115,7 +147,7 @@
     wrap.style.cssText = `position:fixed;right:10px;bottom:86px;z-index:2147483647;font-family:system-ui,sans-serif;transform:scale(${uiPref.scale});transform-origin:bottom right;opacity:${uiPref.opacity};touch-action:none;max-width:92vw;`;
     wrap.innerHTML = `
       <div id="_absr_fab" style="background:linear-gradient(135deg,#FF6D00,#00E5FF);color:#000;font-weight:900;font-size:11px;padding:7px 12px;border-radius:20px;box-shadow:0 4px 16px rgba(0,229,255,0.5);cursor:move;user-select:none;display:inline-flex;align-items:center;gap:4px;">🦊 2.1</div>
-      <div id="_absr_panel" style="display:none;width:258px;max-width:88vw;background:#0B1324;color:#F1F5F9;border:1.5px solid #00E5FF;border-radius:14px;padding:9px;margin-top:6px;box-shadow:0 12px 30px rgba(0,0,0,0.92);font-size:11px;touch-action:auto;">
+      <div id="_absr_panel" style="display:none;width:262px;max-width:90vw;background:#0B1324;color:#F1F5F9;border:1.5px solid #00E5FF;border-radius:14px;padding:9px;margin-top:6px;box-shadow:0 12px 30px rgba(0,0,0,0.92);font-size:11px;touch-action:auto;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;padding-bottom:4px;border-bottom:1px solid #1E293B;">
           <b style="color:#00E5FF;font-size:11.5px;">⚡ Anti BSR 2.1 Pro Dock</b>
           <span id="_absr_close" style="color:#F43F5E;font-weight:900;padding:2px 6px;cursor:pointer;">✕</span>
@@ -132,7 +164,7 @@
             <button id="_id_gen" style="flex:1;background:#00E676;color:#000;border:0;border-radius:6px;padding:5px;font-weight:800;">🎲 Offline ID</button>
             <button id="_id_fill" style="flex:1;background:#00E5FF;color:#000;border:0;border-radius:6px;padding:5px;font-weight:800;">⚡ Auto-Fill</button>
           </div>
-          <textarea id="_id_out" style="width:100%;height:76px;box-sizing:border-box;background:#070D19;color:#00E676;border:1px solid #1E293B;border-radius:6px;padding:5px;font-size:10.5px;"></textarea>
+          <textarea id="_id_out" style="width:100%;height:74px;box-sizing:border-box;background:#070D19;color:#00E676;border:1px solid #1E293B;border-radius:6px;padding:5px;font-size:10.5px;"></textarea>
           <div style="display:flex;gap:4px;margin-top:4px;">
             <button id="_id_copy" style="flex:1;background:#1E293B;color:#fff;border:0;border-radius:6px;padding:5px;font-weight:700;">📋 Copy</button>
             <button id="_id_save" style="flex:1;background:#10B981;color:#000;border:0;border-radius:6px;padding:5px;font-weight:800;">💾 Save Pass</button>
@@ -140,15 +172,15 @@
         </div>
 
         <div id="_b_ai" style="display:none;">
-          <input id="_ai_prompt" placeholder="Topic (optional)..." style="width:100%;box-sizing:border-box;background:#070D19;color:#fff;border:1px solid #A855F7;border-radius:5px;padding:4px;margin-bottom:4px;font-size:11px;">
-          <button id="_ai_go" style="width:100%;background:#7C3AED;color:#fff;border:0;border-radius:5px;padding:6px;margin-bottom:4px;font-weight:800;">✨ Generate Viral Post</button>
-          <textarea id="_ai_out" style="width:100%;height:68px;box-sizing:border-box;background:#070D19;color:#00E676;border:1px solid #1E293B;border-radius:5px;padding:4px;font-size:11px;"></textarea>
-          <button id="_ai_copy" style="width:100%;background:#10B981;color:#000;border:0;border-radius:5px;padding:5px;margin-top:4px;font-weight:800;">📋 Copy</button>
+          <input id="_ai_prompt" placeholder="Write prompt or topic..." style="width:100%;box-sizing:border-box;background:#070D19;color:#fff;border:1px solid #A855F7;border-radius:5px;padding:5px;margin-bottom:4px;font-size:11px;">
+          <button id="_ai_go" style="width:100%;background:linear-gradient(135deg,#7C3AED,#EC4899);color:#fff;border:0;border-radius:6px;padding:6px;margin-bottom:4px;font-weight:800;">✨ Generate (Online AI / Offline)</button>
+          <textarea id="_ai_out" style="width:100%;height:72px;box-sizing:border-box;background:#070D19;color:#00E676;border:1px solid #1E293B;border-radius:5px;padding:4px;font-size:11px;"></textarea>
+          <button id="_ai_copy" style="width:100%;background:#10B981;color:#000;border:0;border-radius:5px;padding:5px;margin-top:4px;font-weight:800;">📋 Copy Result</button>
         </div>
 
         <div id="_b_vid" style="display:none;">
-          <button id="_vid_scan" style="width:100%;background:#0284C7;color:#fff;border:0;border-radius:5px;padding:6px;margin-bottom:5px;font-weight:800;">🎬 Scan Playable MP4</button>
-          <div id="_vid_box" style="max-height:85px;overflow:auto;font-size:10px;color:#67E8F9;margin-bottom:4px;">Play video 2s then tap Scan...</div>
+          <button id="_vid_scan" style="width:100%;background:linear-gradient(135deg,#0284C7,#00E5FF);color:#000;border:0;border-radius:6px;padding:6px;margin-bottom:5px;font-weight:900;">🎬 Grab Direct video.twimg.com MP4</button>
+          <div id="_vid_box" style="max-height:110px;overflow:auto;font-size:10px;color:#67E8F9;">পোস্ট ওপেন করে বা ২ সেকেন্ড Play করে চাপ দাও...</div>
         </div>
 
         <div id="_b_tl" style="display:none;">
@@ -170,24 +202,24 @@
     const fab = document.getElementById("_absr_fab");
     const panel = document.getElementById("_absr_panel");
 
-    function clampToViewport(rVal, bVal) {
+    function clamp(rV, bV) {
       const vw = Math.max(260, window.innerWidth || 360), vh = Math.max(400, window.innerHeight || 700);
-      const isOpen = panel.style.display !== "none";
-      const cr = Math.max(8, Math.min(isOpen ? Math.max(10, vw - 265) : Math.max(10, vw - 76), isNaN(rVal) ? 10 : rVal));
-      const cb = Math.max(64, Math.min(isOpen ? Math.max(70, vh - 300) : Math.max(70, vh - 110), isNaN(bVal) ? 86 : bVal));
+      const op = panel.style.display !== "none";
+      const cr = Math.max(8, Math.min(op ? Math.max(10, vw - 268) : Math.max(10, vw - 76), isNaN(rV) ? 10 : rV));
+      const cb = Math.max(64, Math.min(op ? Math.max(70, vh - 310) : Math.max(70, vh - 110), isNaN(bV) ? 86 : bV));
       wrap.style.right = cr + "px"; wrap.style.bottom = cb + "px";
       return { right: cr, bottom: cb };
     }
-    const savedPos = JSON.parse(localStorage.getItem("_absr_fab_pos") || '{"right":10,"bottom":86}');
-    clampToViewport(savedPos.right, savedPos.bottom);
-    window.addEventListener("resize", () => clampToViewport(parseFloat(wrap.style.right), parseFloat(wrap.style.bottom)));
+    const spPos = JSON.parse(localStorage.getItem("_absr_fab_pos") || '{"right":10,"bottom":86}');
+    clamp(spPos.right, spPos.bottom);
+    window.addEventListener("resize", () => clamp(parseFloat(wrap.style.right), parseFloat(wrap.style.bottom)));
 
-    let sx = 0, sy = 0, sr = 10, sb = 86, dragged = false;
-    fab.addEventListener("touchstart", e => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; sr = parseFloat(wrap.style.right) || 10; sb = parseFloat(wrap.style.bottom) || 86; dragged = false; }, { passive: true });
-    fab.addEventListener("touchmove", e => { const t = e.touches[0]; const dx = sx - t.clientX, dy = sy - t.clientY; if (Math.abs(dx) > 6 || Math.abs(dy) > 6) { dragged = true; clampToViewport(sr + dx, sb + dy); } }, { passive: true });
-    fab.addEventListener("touchend", () => { const c = clampToViewport(parseFloat(wrap.style.right), parseFloat(wrap.style.bottom)); if (dragged) localStorage.setItem("_absr_fab_pos", JSON.stringify(c)); });
-    fab.addEventListener("click", () => { if (!dragged) { panel.style.display = panel.style.display === "none" ? "block" : "none"; clampToViewport(parseFloat(wrap.style.right), parseFloat(wrap.style.bottom)); } });
-    document.getElementById("_absr_close").onclick = () => { panel.style.display = "none"; clampToViewport(parseFloat(wrap.style.right), parseFloat(wrap.style.bottom)); };
+    let sx = 0, sy = 0, sr = 10, sb = 86, dr = false;
+    fab.addEventListener("touchstart", e => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; sr = parseFloat(wrap.style.right) || 10; sb = parseFloat(wrap.style.bottom) || 86; dr = false; }, { passive: true });
+    fab.addEventListener("touchmove", e => { const t = e.touches[0]; const dx = sx - t.clientX, dy = sy - t.clientY; if (Math.abs(dx) > 6 || Math.abs(dy) > 6) { dr = true; clamp(sr + dx, sb + dy); } }, { passive: true });
+    fab.addEventListener("touchend", () => { const c = clamp(parseFloat(wrap.style.right), parseFloat(wrap.style.bottom)); if (dr) localStorage.setItem("_absr_fab_pos", JSON.stringify(c)); });
+    fab.addEventListener("click", () => { if (!dr) { panel.style.display = panel.style.display === "none" ? "block" : "none"; clamp(parseFloat(wrap.style.right), parseFloat(wrap.style.bottom)); } });
+    document.getElementById("_absr_close").onclick = () => { panel.style.display = "none"; clamp(parseFloat(wrap.style.right), parseFloat(wrap.style.bottom)); };
 
     const showTab = (id) => ["_b_id","_b_ai","_b_vid","_b_tl"].forEach(b => document.getElementById(b).style.display = b === id ? "block" : "none");
     document.getElementById("_t_id").onclick = () => showTab("_b_id");
@@ -196,48 +228,114 @@
     document.getElementById("_t_tl").onclick = () => showTab("_b_tl");
 
     let curId = null;
-    document.getElementById("_id_gen").onclick = () => {
-      curId = offlineAiIdentity();
-      document.getElementById("_id_out").value = `Name: ${curId.name}\nUser: @${curId.user}\nDOB: ${curId.dob}\nPass: ${curId.pass}`;
-    };
-    document.getElementById("_id_copy").onclick = () => navigator.clipboard?.writeText(document.getElementById("_id_out").value);
-    document.getElementById("_id_save").onclick = () => {
-      if (!curId) return;
-      browser.runtime.sendMessage({ type: "CREDS_CAPTURED", pass: curId.pass }).catch(() => {});
-      alert("Password Saved (Real Email untouched) ✅");
-    };
+    document.getElementById("_id_gen").onclick = () => { curId = offlineAiIdentity(); document.getElementById("_id_out").value = `Name: ${curId.name}\nUser: @${curId.user}\nDOB: ${curId.dob}\nPass: ${curId.pass}`; };
+    document.getElementById("_id_copy").onclick = () => browser.runtime.sendMessage({ type: "COPY_TEXT", label: "ID", text: document.getElementById("_id_out").value }).catch(() => {});
+    document.getElementById("_id_save").onclick = () => { if (curId) { browser.runtime.sendMessage({ type: "CREDS_CAPTURED", pass: curId.pass }).catch(() => {}); alert("Password Saved ✅"); } };
     document.getElementById("_id_fill").onclick = () => {
       if (!curId) { curId = offlineAiIdentity(); document.getElementById("_id_out").value = `Name: ${curId.name}\nUser: @${curId.user}\nDOB: ${curId.dob}\nPass: ${curId.pass}`; }
-      const setVal = (el, val) => {
-        const proto = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value");
-        if (proto && proto.set) proto.set.call(el, val); else el.value = val;
+      const setV = (el, val) => {
+        const p = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value");
+        if (p && p.set) p.set.call(el, val); else el.value = val;
         el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true }));
       };
       document.querySelectorAll("input").forEach(el => {
         const k = ((el.name || "") + " " + (el.autocomplete || "") + " " + (el.placeholder || "")).toLowerCase();
-        if (el.type === "password" || k.includes("pass")) setVal(el, curId.pass);
-        else if (k.includes("name") && !k.includes("user")) setVal(el, curId.name);
-        else if (k.includes("user")) setVal(el, curId.user);
+        if (el.type === "password" || k.includes("pass")) setV(el, curId.pass);
+        else if (k.includes("name") && !k.includes("user")) setV(el, curId.name);
+        else if (k.includes("user")) setV(el, curId.user);
       });
     };
 
-    document.getElementById("_ai_go").onclick = () => { document.getElementById("_ai_out").value = offlineAiViralPost(document.getElementById("_ai_prompt").value); };
-    document.getElementById("_ai_copy").onclick = () => navigator.clipboard?.writeText(document.getElementById("_ai_out").value);
+    // ONLINE AI (Gemini / OpenAI / Groq / Custom) + INSTANT OFFLINE FALLBACK!
+    document.getElementById("_ai_go").onclick = async () => {
+      const prompt = document.getElementById("_ai_prompt").value.trim() || "Write a short viral X post hook under 120 characters";
+      const out = document.getElementById("_ai_out");
+      const key = (stg.aiKey || "").trim();
+      const prov = (stg.aiProvider || "gemini").toLowerCase();
+      const model = (stg.aiModel || "gemini-2.0-flash").trim();
+      const customUrl = (stg.aiUrl || "").trim();
 
+      if (key.length > 10) {
+        out.value = "🤖 Online AI generating...";
+        try {
+          if (prov === "gemini") {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+            const r = await fetch(url, {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+            });
+            const j = await r.json();
+            const txt = j.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (txt) { out.value = txt.trim(); return; }
+          } else {
+            const ep = customUrl || (prov === "groq" ? "https://api.groq.com/openai/v1/chat/completions" : "https://api.openai.com/v1/chat/completions");
+            const r = await fetch(ep, {
+              method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
+              body: JSON.stringify({ model: model || "gpt-4o-mini", messages: [{ role: "user", content: prompt }] })
+            });
+            const j = await r.json();
+            const txt = j.choices?.[0]?.message?.content;
+            if (txt) { out.value = txt.trim(); return; }
+          }
+        } catch (e) {}
+      }
+      out.value = offlineAiViralPost(prompt);
+    };
+    document.getElementById("_ai_copy").onclick = () => browser.runtime.sendMessage({ type: "COPY_TEXT", label: "AI Post", text: document.getElementById("_ai_out").value }).catch(() => {});
+
+    // DIRECT video.twimg.com MP4 EXTRACTOR (Syndication API + Clean Sniffer + Copy Link + Download!)
     document.getElementById("_vid_scan").onclick = async () => {
+      const box = document.getElementById("_vid_box");
+      box.innerHTML = "<div style='color:#FDE047;'>🔍 Direct video.twimg.com MP4 খোঁজা হচ্ছে...</div>";
+      const mp4s = [];
+
+      // Method 1: If on a Tweet page (/status/ID), fetch official highest-bitrate progressive MP4 from Syndication!
+      const idMatch = location.href.match(/status\/(\d{15,22})/);
+      if (idMatch && idMatch[1]) {
+        try {
+          const r = await fetch("https://cdn.syndication.twimg.com/tweet-result?id=" + idMatch[1] + "&lang=en");
+          const txt = await r.text();
+          const allTw = txt.match(/https?:\\?\/\\?\/video\.twimg\.com[^"'\s\\]+\.mp4[^"'\s\\]*/gi) || [];
+          for (const raw of allTw) {
+            const clean = raw.replace(/\\\//g, "/");
+            if (!mp4s.includes(clean)) mp4s.push(clean);
+          }
+        } catch (e) {}
+      }
+
+      // Method 2: Clean Sniffer from background.js
       const res = await browser.runtime.sendMessage({ type: "GET_VIDEOS_FROM_CONTENT" }).catch(() => ({}));
-      const mp4s = Array.isArray(res && res.mp4) ? [...res.mp4] : [];
+      if (res && Array.isArray(res.mp4)) {
+        for (const u of res.mp4) if (!mp4s.includes(u)) mp4s.push(u);
+      }
+
+      // Method 3: DOM <video> tags
       document.querySelectorAll("video, video source").forEach(el => {
         const src = el.currentSrc || el.src;
-        if (src && src.startsWith("http") && /\.mp4(\?|$)/i.test(src) && !mp4s.includes(src)) mp4s.unshift(src);
+        if (src && src.startsWith("http") && /\.mp4(\?|$)/i.test(src) && !mp4s.includes(src)) mp4s.push(src);
       });
-      const box = document.getElementById("_vid_box"); box.innerHTML = "";
-      if (!mp4s.length) { box.innerHTML = "<div style='color:#FDE047;'>ভিডিও ২ সেকেন্ড Play করে Scan দাও!</div>"; return; }
-      mp4s.forEach((v, i) => {
-        const a = document.createElement("button"); a.textContent = "📥 Playable MP4 #" + (i+1);
-        a.style.cssText = "display:block;width:100%;background:#059669;color:#fff;border:0;border-radius:4px;padding:5px;margin-bottom:4px;font-size:10px;font-weight:800;";
-        a.onclick = () => browser.runtime.sendMessage({ type: "DOWNLOAD_URL", url: v }).catch(() => {});
-        box.appendChild(a);
+
+      box.innerHTML = "";
+      if (!mp4s.length) {
+        box.innerHTML = "<div style='color:#FDA4AF;'>কোনো মেইন .mp4 পাওয়া যায়নি! সরাসরি ভিডিও পোস্টের ভেতরে ঢুকে (status/...) অথবা ২ সেকেন্ড Play করে Scan দাও।</div>";
+        return;
+      }
+
+      mp4s.slice(0, 6).forEach((v, i) => {
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;gap:4px;margin-bottom:5px;align-items:center;background:#070D19;padding:4px;border-radius:6px;border:1px solid #1E293B;";
+        const bCp = document.createElement("button");
+        bCp.textContent = "📋 Copy MP4 #" + (i + 1);
+        bCp.style.cssText = "flex:1;background:#F59E0B;color:#000;border:0;border-radius:5px;padding:5px;font-size:10px;font-weight:800;";
+        bCp.onclick = () => browser.runtime.sendMessage({ type: "COPY_TEXT", label: "MP4 Link #" + (i+1), text: v }).catch(() => {});
+
+        const bDl = document.createElement("button");
+        bDl.textContent = "📥 DL";
+        bDl.style.cssText = "background:#10B981;color:#000;border:0;border-radius:5px;padding:5px 8px;font-size:10px;font-weight:800;";
+        bDl.onclick = () => browser.runtime.sendMessage({ type: "DOWNLOAD_URL", url: v }).catch(() => {});
+
+        row.appendChild(bCp); row.appendChild(bDl);
+        box.appendChild(row);
       });
     };
 
@@ -248,8 +346,8 @@
       if (autoTmr) { clearInterval(autoTmr); autoTmr = null; alert("AutoScroll OFF"); }
       else { autoTmr = setInterval(() => window.scrollBy(0, 180), 900); alert("AutoScroll ON 📜"); }
     };
-    document.getElementById("_tl_url").onclick = () => { navigator.clipboard?.writeText(location.href); alert("URL Copied ✅"); };
-    document.getElementById("_tl_rst").onclick = () => { wrap.style.transform = "scale(1)"; clampToViewport(10, 86); localStorage.removeItem("_absr_fab_pos"); };
+    document.getElementById("_tl_url").onclick = () => browser.runtime.sendMessage({ type: "COPY_TEXT", label: "URL", text: location.href }).catch(() => {});
+    document.getElementById("_tl_rst").onclick = () => { wrap.style.transform = "scale(1)"; clamp(10, 86); localStorage.removeItem("_absr_fab_pos"); };
     document.getElementById("_tl_bug").onclick = () => {
       const n = prompt("Bug Note:", "Issue");
       if (n !== null) { browser.runtime.sendMessage({ type: "BUG_SNAPSHOT", url: location.href, note: n }).catch(() => {}); alert("Saved ✅"); }
