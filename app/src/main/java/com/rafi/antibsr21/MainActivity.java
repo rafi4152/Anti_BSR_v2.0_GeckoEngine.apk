@@ -624,7 +624,7 @@ public class MainActivity extends Activity {
             LinearLayout chips = new LinearLayout(this);
             chips.setOrientation(LinearLayout.HORIZONTAL); chips.setPadding(0, dp(7), 0, 0);
             chips.addView(quickChip(u.isEmpty() ? "@No-User" : ("@" + u + " 📋"), u.isEmpty() ? txtSub() : "#38BDF8", v -> copyClip("Username", u)));
-            chips.addView(quickChip(tok.isEmpty() ? "🔑 No Auth" : ("🔑 " + (tok.length() > 8 ? tok.substring(0, 8) + ".. 📋" : tok + " 📋")), tok.isEmpty() ? txtSub() : "#F59E0B", v -> copyClip("auth_token", tok)));
+            chips.addView(quickChip(tok.isEmpty() ? "🔑 No Auth" : ("🔑 " + (tok.length() > 8 ? tok.substring(0, 8) + ".. 📋" : tok + " 📋")), tok.isEmpty() ? txtSub() : "#F59E0B", v -> copyClip("auth_token", tok.isEmpty() ? "" : ("auth_token=" + tok + ";"))));
             chips.addView(quickChip("📋 Info & Vault", accent(), v -> showProfileVaultDialog(idx)));
             card.addView(chips);
 
@@ -676,7 +676,14 @@ public class MainActivity extends Activity {
         try {
             JSONObject p = profiles.getJSONObject(idx);
             p.put("last_open", ProfileStore.bdTime()); profiles.put(idx, p); ProfileStore.saveProfiles(this, profiles);
+            int maxOpen = sp.getInt("max_open_profiles", 5);
+            if (!SessionManager.isRunning(p.optString("id")) && SessionManager.getRunningCount() >= maxOpen) {
+                Toast.makeText(this, "⚠️ Max " + maxOpen + "টি প্রোফাইল চালু লিমিট! আগে ১টা ■ দিয়ে বন্ধ করো (Settings-এ লিমিট বাড়াও)", Toast.LENGTH_LONG).show();
+                return;
+            }
             Intent in = new Intent(this, BrowserActivity.class);
+            in.setData(Uri.parse("antibsr://profile/" + p.optString("id")));
+            in.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
             in.putExtra("profile_json", p.toString()); startActivity(in);
         } catch (Exception e) { ProfileStore.logBug(this, "OPEN_ERR", e.toString()); }
     }
@@ -886,7 +893,7 @@ public class MainActivity extends Activity {
 
     private void showBulkEditSelectedDialog() {
         if (selectedIds.isEmpty()) return;
-        String[] actions = {"🌐 Assign Proxies", "🎲 Rotate Firefox UA", "📁 Move Folder", "🔍 4-API Check", "📄 Export CSV", "🗑️ Move to Trash"};
+        String[] actions = {"🌐 Assign Proxies", "🎲 Rotate Firefox UA", "📁 Move Folder", "🔍 4-API Check", "📄 Export CSV", "🗑️ Move to Trash", "🍪 Bulk Assign auth_token (1 per line)", "🔗 Bulk Change Start URL"};
         new AlertDialog.Builder(this).setTitle("⚡ Bulk Edit (" + selectedIds.size() + ")").setItems(actions, (d, w) -> {
             if (w == 0) {
                 final EditText et = new EditText(this); et.setHint("1 proxy per line"); et.setMinLines(4);
@@ -915,6 +922,20 @@ public class MainActivity extends Activity {
                 JSONArray keep = new JSONArray();
                 for (int i = 0; i < profiles.length(); i++) { JSONObject o = profiles.optJSONObject(i); if (o != null && selectedIds.contains(o.optString("id"))) { SessionManager.stopProfile(this, o.optString("id")); trash.put(o); } else if (o != null) keep.put(o); }
                 profiles = keep; selectedIds.clear(); ProfileStore.saveProfiles(this, profiles); ProfileStore.saveTrash(this, trash); renderActiveTab();
+            } else if (w == 6) {
+                final EditText et = new EditText(this); et.setHint("Paste auth_token (1 per line)"); et.setMinLines(4);
+                new AlertDialog.Builder(this).setTitle("🍪 Bulk Assign Cookies").setView(et).setPositiveButton("Apply", (d2, w2) -> {
+                    String[] lines = et.getText().toString().trim().split("\n"); int k = 0;
+                    for (int i = 0; i < profiles.length(); i++) { JSONObject o = profiles.optJSONObject(i); if (o != null && selectedIds.contains(o.optString("id")) && k < lines.length) { try { String t = lines[k++].trim().replace("auth_token=", "").replace(";", ""); o.put("auth_token", t); o.put("cookies_header", "auth_token=" + t + ";"); } catch (Exception ignored) {} } }
+                    ProfileStore.saveProfiles(this, profiles); renderActiveTab(); Toast.makeText(this, "Bulk Cookies Saved ✅", Toast.LENGTH_SHORT).show();
+                }).show();
+            } else if (w == 7) {
+                final EditText et = mkEdit("Start URL (e.g. https://x.com)", "https://x.com");
+                new AlertDialog.Builder(this).setTitle("🔗 Bulk Start URL").setView(et).setPositiveButton("Apply", (d2, w2) -> {
+                    String u = et.getText().toString().trim();
+                    for (int i = 0; i < profiles.length(); i++) { JSONObject o = profiles.optJSONObject(i); if (o != null && selectedIds.contains(o.optString("id"))) { try { o.put("start_url", u); } catch (Exception ignored) {} } }
+                    ProfileStore.saveProfiles(this, profiles); renderActiveTab();
+                }).show();
             }
         }).show();
     }
@@ -925,11 +946,13 @@ public class MainActivity extends Activity {
         spTh.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"Firefox Dark Cyan", "OLED Black", "Midnight Blue", "Cyber Purple", "Clean Light"}));
         spTh.setSelection(themeIdx);
         final CheckBox cbSnd = new CheckBox(this); cbSnd.setText("🔊 Button Click Sound"); cbSnd.setChecked(sp.getBoolean("ui_sound", true));
+        final CheckBox cbVib = new CheckBox(this); cbVib.setText("📳 Haptic Vibration Feedback"); cbVib.setChecked(sp.getBoolean("ui_vibrate", true));
         final CheckBox cbMot = new CheckBox(this); cbMot.setText("🔥 Power Motivation Panel"); cbMot.setChecked(sp.getBoolean("show_motivation", true));
-        lay.addView(spTh); lay.addView(cbSnd); lay.addView(cbMot);
+        final CheckBox cbFullCk = new CheckBox(this); cbFullCk.setText("🍪 Full Cookies Mode (OFF = auth_token=xxxx; only)"); cbFullCk.setChecked(sp.getBoolean("full_cookies_mode", false));
+        lay.addView(spTh); lay.addView(cbSnd); lay.addView(cbVib); lay.addView(cbMot); lay.addView(cbFullCk);
         new AlertDialog.Builder(this).setTitle("🎨 UI Studio").setView(lay).setPositiveButton("Apply", (d, w) -> {
             themeIdx = spTh.getSelectedItemPosition();
-            sp.edit().putInt("ui_theme", themeIdx).putBoolean("ui_sound", cbSnd.isChecked()).putBoolean("show_motivation", cbMot.isChecked()).apply();
+            sp.edit().putInt("ui_theme", themeIdx).putBoolean("ui_sound", cbSnd.isChecked()).putBoolean("ui_vibrate", cbVib.isChecked()).putBoolean("show_motivation", cbMot.isChecked()).putBoolean("full_cookies_mode", cbFullCk.isChecked()).apply();
             buildRootShell(); renderActiveTab();
         }).setNegativeButton("Cancel", null).show();
     }
@@ -1027,11 +1050,13 @@ public class MainActivity extends Activity {
     private void showEngineSettings() {
         LinearLayout lay = new LinearLayout(this); lay.setOrientation(LinearLayout.VERTICAL); lay.setPadding(dp(16), dp(12), dp(16), dp(12));
         final EditText etLim = mkEdit("Backup Guard Limit (5)", String.valueOf(sp.getInt("backup_guard_limit", 5))); etLim.setInputType(InputType.TYPE_CLASS_NUMBER);
+        final EditText etMax = mkEdit("Max Simultaneous Windows (Default 5)", String.valueOf(sp.getInt("max_open_profiles", 5))); etMax.setInputType(InputType.TYPE_CLASS_NUMBER);
+        final EditText etScr = mkEdit("Global Auto-Inject JS Script (All Profiles)", sp.getString("global_auto_script", "")); etScr.setMinLines(3);
         final EditText etFb = mkEdit("Firebase URL", sp.getString("fb_url", "")), etSec = mkEdit("Firebase Secret", sp.getString("fb_secret", ""));
-        lay.addView(etLim); lay.addView(etFb); lay.addView(etSec);
+        lay.addView(etLim); lay.addView(etMax); lay.addView(etScr); lay.addView(etFb); lay.addView(etSec);
         new AlertDialog.Builder(this).setTitle("⚡ Backup & Cloud").setView(lay).setPositiveButton("Save", (d, w) -> {
             int lim = 5; try { lim = Math.max(1, Math.min(50, Integer.parseInt(etLim.getText().toString().trim()))); } catch (Exception ignored) {}
-            sp.edit().putInt("backup_guard_limit", lim).putString("fb_url", etFb.getText().toString().trim()).putString("fb_secret", etSec.getText().toString().trim()).apply();
+            sp.edit().putInt("backup_guard_limit", lim).putInt("max_open_profiles", Math.max(1, Math.min(20, Integer.parseInt(etMax.getText().toString().trim().isEmpty() ? "5" : etMax.getText().toString().trim())))).putString("global_auto_script", etScr.getText().toString().trim()).putString("fb_url", etFb.getText().toString().trim()).putString("fb_secret", etSec.getText().toString().trim()).apply();
             Toast.makeText(this, "Saved ✅", Toast.LENGTH_SHORT).show();
         }).setNegativeButton("Cancel", null).show();
     }

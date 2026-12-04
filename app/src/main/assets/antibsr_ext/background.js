@@ -77,7 +77,8 @@ function connectNative() {
             dockEnabled: msg.dockEnabled !== false,
             forceDark: forceDarkEnabled,
             bookmarklets: Array.isArray(msg.bookmarklets) ? msg.bookmarklets : [],
-            hotPatchCode: msg.hotPatchCode || ""
+            hotPatchCode: msg.hotPatchCode || "",
+            globalScript: msg.globalScript || ""
           });
           sendNative({ type: "CONFIG_OK", profileId: activeProfileId });
         }
@@ -316,7 +317,7 @@ browser.runtime.onMessage.addListener((msg) => {
     sendNative(msg);
   }
   if (msg.type === "GET_VIDEOS_FROM_CONTENT") return Promise.resolve({ mp4: sniffedMp4.slice(0, 12) });
-  if (msg.type === "GET_DOCK_DATA") return browser.storage.local.get(["dockEnabled", "bookmarklets", "hotPatchCode", "forceDark"]);
+  if (msg.type === "GET_DOCK_DATA") return browser.storage.local.get(["dockEnabled", "bookmarklets", "hotPatchCode", "forceDark", "globalScript"]);
 });
 
 connectNative();
