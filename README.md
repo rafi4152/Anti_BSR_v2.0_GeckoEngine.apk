@@ -1,41 +1,35 @@
-# 🦊 Anti BSR v2.1 Pro (GeckoView Engine)
+# 🦊 Anti BSR v2.0 Final Ultra (Universal GeckoView Engine)
 
-**Anti BSR v2.1 Pro** is a native Android anti-detect browser powered by **Mozilla GeckoView 134.x (Firefox C++ Engine)**, engineered specifically for high-speed X (Twitter) multi-account marketing, isolated profile management, and mobile-first workflows.
-
----
-
-## 🚀 Key Features (v2.1 Pro)
-
-### 🦊 1. Native GeckoView Engine & Anti-Detect Isolation
-* **Real Firefox C++ Engine:** Replaces standard Android WebView with Mozilla GeckoView `134.x` for authentic TLS/JA4 fingerprints.
-* **Per-Profile Container Isolation (`contextId`):** Separate cookies, cache, and sessions for every profile.
-* **Authentic Mobile User-Agents:** Generates realistic Firefox Android UAs matching the native engine.
-* **Stealth & Privacy:** Native `dom.webdriver.enabled: false` and `media.peerconnection.enabled: false` (WebRTC leak block).
-* **Zero-Lag Optimization:** Reduced X animations (`prefersReducedMotion`), disabled console bloat, and passive credential capture for smooth performance on mid-range Android devices.
-
-### 🎨 2. Modern Pro Control Room
-* **Hacker (Dark) & Light Themes:** Clean card-based dashboard with instant theme toggle.
-* **Bottom Navigation Architecture:** Dedicated tabs for **Profiles**, **Proxies**, **+ Quick Create**, **Settings**, and **Tools**.
-* **Folder & Serial Management:** Custom folders, 1-click serial organization, search/filter, duplicate profile, and Trash Bin restore.
-* **Bulk Profile Creator:** Create 1 to 10,000 profiles in one tap with optional line-by-line bulk proxy assignment.
-* **Dedicated Proxy Vault:** Save, manage, and assign HTTP / HTTPS / SOCKS5 proxies (`ip:port:user:pass` or `socks5://ip:port`).
-
-### 🍪 3. Full `HttpOnly` Cookie Vault & X Automation
-* **Multi-Container Cookie Engine:** Extracts and imports `auth_token` and `ct0` across all GeckoView cookie stores in **Header String (Google Sheets Ready)**, **Pure JSON**, and **Netscape** formats.
-* **Floating `🚀V2 • AI` Dock (X/Twitter Only):**
-  * **V2 X-Card Auto-Post:** Fetch Ads `card://` URI and auto-post directly.
-  * **Built-in AI Assistant:** Live Gemini API integration + offline Name/Password/Viral Hook generator.
-  * **Smart Video Sniffer:** Auto-detects `.mp4`, `.m3u8`, and `video.twimg.com` streams.
-  * **1-Tap Bug Snapshot:** Saves page URL and issue notes to local logs.
-* **Firefox `.xpi` Extension Support:** Install extensions directly from `.xpi` URLs or `addons.mozilla.org`.
-* **4-API X Live Checker:** Check `LIVE` vs `SUSPENDED` account status without opening profiles.
-
-### ☁️ 4. Cloud Sync, Backup & Auto-Build
-* **Quota-Safe Firebase Sync:** Manual batch REST upload/restore to Firebase Realtime Database.
-* **Full Offline ZIP Backup:** Export and restore all profiles, proxies, and settings via `Downloads/AntiBSR_v2_Exports`.
-* **GitHub Actions Auto-Release:** Automatically compiles `Anti_BSR_v2.1_Pro_GeckoEngine.apk` and publishes direct downloads under **Releases**.
+**Anti BSR v2.0 Final Ultra** হলো অ্যান্ড্রয়েডের জন্য নির্মিত একটি প্রফেশনাল অ্যান্টি-ডিটেক্ট ব্রাউজার, যা সাধারণ WebView-এর পরিবর্তে **আসল Mozilla GeckoView 134.x (Firefox C++ Engine)** দিয়ে তৈরি। এটি বিশেষভাবে X (Twitter) মার্কেটিং, স্ট্রিক্ট প্রোফাইল আইসোলেশন, বাল্ক এডিটিং এবং হাই-স্পিড মোবাইল ওয়ার্কফ্লোর জন্য অপ্টিমাইজ করা।
 
 ---
 
-## 📥 Download Latest APK
-Go to the **[Releases](../../releases)** tab to download the latest `Anti_BSR_v2.1_Pro_GeckoEngine.apk` directly without unzipping.
+## 🚀 মূল ফিচারসমূহ (v2.0 Final Ultra)
+
+### 🦊 ১. রিয়েল ইঞ্জিন, ০-মাস্কিং স্টিলথ ও স্ট্রিক্ট আইসোলেশন
+* **আসল Firefox C++ ইঞ্জিন (Universal APK):** প্রতিটি অ্যান্ড্রয়েড ডিভাইসে স্মুথভাবে চলার জন্য ইউনিভার্সাল Mozilla GeckoView 134.x।
+* **🟢 Authentic Native (0-Masking) মোড:** নকল JS `navigator.webdriver` হুক বা অসামঞ্জস্যপূর্ণ UA বাদ দিয়ে নেটিভ C++ প্রিফারেন্স ব্যবহার করা হয়েছে, যাতে **BrowserScan**-এ অযথা "Masking detected" এরর না আসে।
+* **স্ট্রিক্ট পার-প্রোফাইল কুকি আইসোলেশন (`cookieStoreId`):** কুকি বাটনে চাপ দিলে এখন **শুধুমাত্র বর্তমান প্রোফাইলের** `HttpOnly` কুকি (`auth_token`, `ct0`) দেখাবে—অন্য কোনো প্রোফাইলের কুকি মিশবে না!
+
+### 💾 ২. স্মার্ট ৫-অ্যাকাউন্ট ব্যাকআপ গার্ড (Auto-Backup Guard)
+* প্রতিবার কোনো অ্যাকাউন্ট থেকে বের হলে অ্যাপ স্বয়ংক্রিয়ভাবে হিসাব রাখে।
+* সর্বোচ্চ **৫টি অ্যাকাউন্ট** ব্যবহার করে বের হওয়ার পর **৬ষ্ঠ অ্যাকাউন্ট** খোলার আগেই ওয়ার্নিং দেবে—তখনই ১ ট্যাপে **☁️ Firebase ব্যাকআপ** বা **🗜️ ZIP ব্যাকআপ** নিতে পারবে, অথবা চাইলে পরে করার জন্য স্কিপ করতে পারবে। *(এই লিমিট Settings থেকে ১ থেকে ৫০ পর্যন্ত কাস্টমাইজ করা যায়।)*
+
+### ⚡ ৩. মাল্টি-সিলেক্ট বাল্ক এডিট ও ডিপ প্রোফাইল এডিটর
+* **☑️ Multi-Select Mode:** এক ক্লিকে একাধিক প্রোফাইল সিলেক্ট করে সবার Proxy, Fingerprint Mode, UA, Folder, Tag, Start URL পরিবর্তন, 4-API X Live Check বা Google Sheets CSV এক্সপোর্ট করা যায়।
+* **📥 Bulk Cookie/Account Importer:** একসাথে ১০০+ লাইন `auth_token` বা `user:pass:email:token` পেস্ট করলেই অটো প্রোফাইল তৈরি হয়ে যাবে।
+* **🎲 ফ্রি API + অফলাইন আইডেন্টিটি জেনারেটর:** `randomuser.me` ফ্রি এপিআই (অফলাইন ফলব্যাকসহ) দিয়ে নাম, ইউজারনেম, জন্ম তারিখ (DOB), পাসওয়ার্ড ও ইমেইল জেনারেট এবং ১ ট্যাপে সাইনআপ ফর্মে Auto-Fill।
+
+### 🎨 ৪. ডিপ UI কাস্টমাইজার ও ড্র্যাগেবল ফ্লোটিং সুপার ডক
+* **UI Customizer Studio:** ৫টি প্রো থিম (Hacker Dark, OLED Pitch Black, Midnight Blue, Cyber Purple, Clean Light), ৫টি Accent কালার, Compact/Standard/Detailed কার্ড ভিউ।
+* **ড্র্যাগেবল `🦊 PRO` ফ্লোটিং ডক:** আঙুল দিয়ে স্ক্রিনের যেকোনো কোণায় সরানো যাবে, সাইজ ও অপাসিটি কমানো-বাড়ানো যাবে—ভেতরে আছে **Free API ID Auto-Fill**, **V2 X-Card Auto-Post**, **Gemini AI Writer**, **Bookmarklet Runner** ও **Video Sniffer + Download**।
+
+### 🧩 ৫. অটো-ইনস্টল `.xpi` এক্সটেনশন, পারমিশন ও সেলফ-হিলিং
+* **অটো `.xpi` এক্সটেনশন:** Settings থেকে অন রাখলে ব্রাউজার ওপেন করলেই **uBlock Origin**, **Cookie-Editor**, **Dark Reader** অটো ইনস্টল হবে।
+* **নেটিভ ডাউনলোড ও রিয়েল পারমিশন:** ক্যামেরা, মাইক, স্টোরেজ বা ফাইল ডাউনলোডের সময় এরর না মেরে সরাসরি অ্যান্ড্রয়েড পারমিশন চাইবে এবং নেটিভ DownloadManager দিয়ে ফাইল ডাউনলোড করবে।
+* **🩺 Self-Healing Doctor & Remote Hot-Patch:** গ্লোবাল ক্র্যাশ গার্ড, ডাটাবেজ অটো-রিপেয়ার এবং রিমোট হট-প্যাচ JS URL সাপোর্ট।
+
+---
+
+## 📥 লেটেস্ট APK ডাউনলোড
+সরাসরি **[Releases](../../releases)** ট্যাব থেকে আনজিপ ছাড়াই লেটেস্ট `Anti_BSR_v2.0_Final_Ultra_Universal.apk` ডাউনলোড করুন।

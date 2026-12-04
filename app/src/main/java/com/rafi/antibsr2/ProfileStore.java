@@ -2,6 +2,7 @@ package com.rafi.antibsr2;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.os.Environment;
 
 import org.json.JSONArray;
@@ -35,8 +36,6 @@ public class ProfileStore {
         "Pixel 9 Pro", "Pixel 8 Pro", "SM-S928B (S24 Ultra)", "SM-A556E (A55)",
         "RMX3840 (Realme)", "CPH2581 (OnePlus)", "23116PN5BC (Xiaomi 14)"
     };
-    private static final String[] FF_VERS = {"134.0", "133.0", "132.0"};
-    private static final String[] AND_VERS = {"13", "14", "15"};
     private static final String[] RES = {"360x800", "384x854", "393x873", "412x915"};
 
     public static File getInternalRoot(Context ctx) {
@@ -59,10 +58,18 @@ public class ProfileStore {
         return sdf.format(new Date());
     }
 
-    public static String generateRealFirefoxUA() {
+    // Authentic GeckoView 134 UA matching REAL device Android version -> Prevents BrowserScan "Masking detected"!
+    public static String generateAuthenticNativeUA() {
+        String realAnd = Build.VERSION.RELEASE != null ? Build.VERSION.RELEASE : "14";
+        return "Mozilla/5.0 (Android " + realAnd + "; Mobile; rv:134.0) Gecko/134.0 Firefox/134.0";
+    }
+
+    public static String generateRandomFirefoxUA() {
         Random r = new Random();
-        String a = AND_VERS[r.nextInt(AND_VERS.length)];
-        String ff = FF_VERS[r.nextInt(FF_VERS.length)];
+        String[] ands = {"13", "14", "15"};
+        String[] ffs = {"134.0", "133.0", "132.0"};
+        String a = ands[r.nextInt(ands.length)];
+        String ff = ffs[r.nextInt(ffs.length)];
         return "Mozilla/5.0 (Android " + a + "; Mobile; rv:" + ff + ") Gecko/" + ff + " Firefox/" + ff;
     }
 
@@ -89,7 +96,7 @@ public class ProfileStore {
             while ((n = fis.read(buf)) > 0) fos.write(buf, 0, n);
             fis.close();
         } else {
-            fos.write(("[" + bdTime() + "] No errors logged.\n").getBytes("UTF-8"));
+            fos.write(("[" + bdTime() + "] Zero crashes logged.\n").getBytes("UTF-8"));
         }
         fos.close();
         return out;
@@ -131,6 +138,24 @@ public class ProfileStore {
         saveArray(new File(new File(getInternalRoot(ctx), "profiles"), "proxies.json"), arr);
     }
 
+    public static JSONArray loadBookmarklets(Context ctx) {
+        File f = new File(new File(getInternalRoot(ctx), "profiles"), "bookmarklets.json");
+        JSONArray arr = loadArray(f);
+        if (arr.length() == 0) {
+            try {
+                arr.put(new JSONObject().put("name", "Scroll Bottom Fast").put("code", "window.scrollTo(0, document.body.scrollHeight);"));
+                arr.put(new JSONObject().put("name", "Copy Current URL").put("code", "navigator.clipboard.writeText(location.href);alert('Copied: '+location.href);"));
+                arr.put(new JSONObject().put("name", "Show Page Cookies").put("code", "alert(document.cookie || 'HttpOnly protected - use Cookie button');"));
+                saveArray(f, arr);
+            } catch (Exception ignored) {}
+        }
+        return arr;
+    }
+
+    public static void saveBookmarklets(Context ctx, JSONArray arr) {
+        saveArray(new File(new File(getInternalRoot(ctx), "profiles"), "bookmarklets.json"), arr);
+    }
+
     public static JSONArray loadTrash(Context ctx) {
         return loadArray(new File(new File(getInternalRoot(ctx), "profiles"), "trash.json"));
     }
@@ -140,6 +165,7 @@ public class ProfileStore {
     }
 
     public static void updateProfileById(Context ctx, String id, String key, String val, String status) {
+        if (id == null || id.isEmpty()) return;
         try {
             JSONArray arr = loadProfiles(ctx);
             for (int i = 0; i < arr.length(); i++) {
@@ -153,6 +179,25 @@ public class ProfileStore {
                 }
             }
         } catch (Exception ignored) {}
+    }
+
+    // 5-Account Exit Backup Guard Tracking
+    public static void recordProfileExit(Context ctx, String profileId) {
+        SharedPreferences sp = ctx.getSharedPreferences("ABSR_V2", Context.MODE_PRIVATE);
+        int cnt = sp.getInt("unsynced_exits", 0) + 1;
+        sp.edit().putInt("unsynced_exits", cnt).putString("last_exited_id", profileId).apply();
+    }
+
+    public static int getUnsyncedExits(Context ctx) {
+        return ctx.getSharedPreferences("ABSR_V2", Context.MODE_PRIVATE).getInt("unsynced_exits", 0);
+    }
+
+    public static int getBackupGuardLimit(Context ctx) {
+        return ctx.getSharedPreferences("ABSR_V2", Context.MODE_PRIVATE).getInt("backup_guard_limit", 5);
+    }
+
+    public static void resetUnsyncedExits(Context ctx) {
+        ctx.getSharedPreferences("ABSR_V2", Context.MODE_PRIVATE).edit().putInt("unsynced_exits", 0).apply();
     }
 
     public static int getNextSerial(JSONArray profiles, JSONArray trash, String folder) {
@@ -183,6 +228,9 @@ public class ProfileStore {
         }
         Collections.sort(inF, new Comparator<JSONObject>() {
             @Override public int compare(JSONObject a, JSONObject b) {
+                boolean pa = a.optBoolean("pinned", false);
+                boolean pb = b.optBoolean("pinned", false);
+                if (pa != pb) return pa ? -1 : 1;
                 return Integer.compare(a.optInt("serial", 99999), b.optInt("serial", 99999));
             }
         });
@@ -198,12 +246,40 @@ public class ProfileStore {
         return res;
     }
 
+    public static File exportProfilesCsv(Context ctx, List<JSONObject> list) throws Exception {
+        File out = new File(getExportDir(), "AntiBSR_Sheets_Export_" + System.currentTimeMillis() + ".csv");
+        StringBuilder sb = new StringBuilder();
+        sb.append("Name,Folder,Tag,Status,Username,Email,Password,DOB,Proxy,CookiesHeader,Notes\n");
+        for (JSONObject o : list) {
+            sb.append(csvEsc(o.optString("name"))).append(",")
+              .append(csvEsc(o.optString("folder"))).append(",")
+              .append(csvEsc(o.optString("tag"))).append(",")
+              .append(csvEsc(o.optString("x_status"))).append(",")
+              .append(csvEsc(o.optString("x_user"))).append(",")
+              .append(csvEsc(o.optString("x_email"))).append(",")
+              .append(csvEsc(o.optString("x_pass"))).append(",")
+              .append(csvEsc(o.optString("dob"))).append(",")
+              .append(csvEsc(o.optString("proxy"))).append(",")
+              .append(csvEsc(o.optString("cookies_header"))).append(",")
+              .append(csvEsc(o.optString("note"))).append("\n");
+        }
+        FileOutputStream fos = new FileOutputStream(out);
+        fos.write(sb.toString().getBytes("UTF-8"));
+        fos.close();
+        return out;
+    }
+
+    private static String csvEsc(String s) {
+        if (s == null) return "\"\"";
+        return "\"" + s.replace("\"", "\"\"").replace("\n", " ") + "\"";
+    }
+
     public static String syncToFirebase(Context ctx, boolean upload) throws Exception {
         SharedPreferences sp = ctx.getSharedPreferences("ABSR_V2", Context.MODE_PRIVATE);
         String dbUrl = sp.getString("fb_url", "").trim();
         String secret = sp.getString("fb_secret", "").trim();
         String user = sp.getString("workspace_user", "admin").replaceAll("[^a-zA-Z0-9_]", "_");
-        if (dbUrl.isEmpty()) throw new Exception("আগে Settings থেকে Firebase URL সেট করুন!");
+        if (dbUrl.isEmpty()) throw new Exception("আগে Settings থেকে Firebase URL সেট করো!");
         if (dbUrl.endsWith("/")) dbUrl = dbUrl.substring(0, dbUrl.length() - 1);
         String endpoint = dbUrl + "/antibsr_v2/" + user + "/profiles.json" + (secret.isEmpty() ? "" : "?auth=" + secret);
 
@@ -215,7 +291,10 @@ public class ProfileStore {
             byte[] data = loadProfiles(ctx).toString().getBytes("UTF-8");
             OutputStream os = conn.getOutputStream(); os.write(data); os.close();
             int code = conn.getResponseCode();
-            if (code >= 200 && code < 300) return "Firebase আপলোড সফল ✅ (" + data.length + " bytes)";
+            if (code >= 200 && code < 300) {
+                resetUnsyncedExits(ctx);
+                return "Firebase ব্যাকআপ সফল ✅ (" + data.length + " bytes)";
+            }
             throw new Exception("Firebase HTTP " + code);
         } else {
             conn.setRequestMethod("GET");
@@ -238,6 +317,7 @@ public class ProfileStore {
         ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(out)));
         zipRec(src, src, zos);
         zos.close();
+        resetUnsyncedExits(ctx);
         return out;
     }
 
@@ -273,5 +353,24 @@ public class ProfileStore {
             zis.closeEntry();
         }
         zis.close();
+    }
+
+    public static String autoRepairDatabase(Context ctx) {
+        try {
+            JSONArray arr = loadProfiles(ctx);
+            int fixed = 0;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                if (o.optString("id").isEmpty()) { o.put("id", "P_FIX_" + System.currentTimeMillis() + "_" + i); fixed++; }
+                if (o.optString("ua").isEmpty()) { o.put("ua", generateAuthenticNativeUA()); fixed++; }
+                if (o.optString("fp_mode").isEmpty()) { o.put("fp_mode", "native"); fixed++; }
+                arr.put(i, o);
+            }
+            saveProfiles(ctx, arr);
+            return "Doctor Auto-Repair সম্পন্ন ✅ (প্রোফাইল: " + arr.length() + ", ফিক্সড ফিল্ড: " + fixed + ")";
+        } catch (Exception e) {
+            return "Repair Err: " + e.getMessage();
+        }
     }
 }

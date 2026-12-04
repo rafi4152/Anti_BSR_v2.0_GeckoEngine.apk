@@ -1,4 +1,4 @@
-name: Build Anti BSR v2.1 Pro (GeckoView Engine)
+name: Build Anti BSR v2.0 Final Ultra (Universal GeckoView)
 
 on:
   push:
@@ -32,25 +32,25 @@ jobs:
           echo "GECKO_VER=$GECKO_VER" >> $GITHUB_ENV
           echo "Resolved GeckoView Version: $GECKO_VER"
 
-      - name: Build Debug APK
+      - name: Build Universal Debug APK
         run: gradle assembleDebug --no-daemon --stacktrace
 
-      - name: Prepare Output APK
+      - name: Prepare Universal Output APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Anti_BSR_v2.1_Pro_GeckoEngine.apk
-          ls -lh Anti_BSR_v2.1_Pro_GeckoEngine.apk
+          cp app/build/outputs/apk/debug/app-debug.apk Anti_BSR_v2.0_Final_Ultra_Universal.apk
+          ls -lh Anti_BSR_v2.0_Final_Ultra_Universal.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Anti_BSR_v2.1_Pro_APK
-          path: Anti_BSR_v2.1_Pro_GeckoEngine.apk
+          name: Anti_BSR_v2.0_Final_Ultra_APK
+          path: Anti_BSR_v2.0_Final_Ultra_Universal.apk
 
       - name: Publish APK to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "v2.1-b${{ github.run_number }}" Anti_BSR_v2.1_Pro_GeckoEngine.apk \
-            --title "Anti BSR v2.1 Pro (Build #${{ github.run_number }})" \
-            --notes "Modern MAIT-style UI + Fixed Multi-Container HttpOnly Cookies + Zero-Lag GeckoView 134.x Engine" \
+          gh release create "v2.0-ultra-b${{ github.run_number }}" Anti_BSR_v2.0_Final_Ultra_Universal.apk \
+            --title "Anti BSR v2.0 Final Ultra (Build #${{ github.run_number }})" \
+            --notes "Universal GeckoView 134.x • Strict Per-Profile Cookie Isolation • 0-Masking Native Mode • 5-Account Backup Guard • Multi-Select Bulk Edit • Draggable V2/AI/Identity Dock • Auto .xpi Extensions" \
             --latest

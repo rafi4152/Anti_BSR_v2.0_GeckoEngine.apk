@@ -1,23 +1,22 @@
 {
   "manifest_version": 2,
-  "name": "Anti BSR v2.0 Pro Engine",
-  "version": "2.0.0",
+  "name": "AntiBSR Ultra Engine Core",
+  "version": "2.0.5",
+  "description": "Strict Per-Profile Cookie Isolation, Proxy Routing, Draggable V2/AI/Identity Dock & Bookmarklet Runner",
   "browser_specific_settings": {
     "gecko": {
       "id": "antibsr@rafi.pro"
     }
   },
   "permissions": [
-    "nativeMessaging",
-    "nativeMessagingFromContent",
-    "geckoViewAddons",
+    "<all_urls>",
     "cookies",
-    "proxy",
-    "webRequest",
-    "webRequestBlocking",
-    "storage",
     "tabs",
-    "<all_urls>"
+    "proxy",
+    "storage",
+    "webRequest",
+    "nativeMessaging",
+    "geckoViewAddons"
   ],
   "background": {
     "scripts": ["background.js"]
@@ -26,8 +25,7 @@
     {
       "matches": ["<all_urls>"],
       "js": ["content.js"],
-      "run_at": "document_start",
-      "all_frames": false
+      "run_at": "document_start"
     }
   ]
 }
