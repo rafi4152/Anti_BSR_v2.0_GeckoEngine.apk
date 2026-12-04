@@ -1,41 +1,50 @@
-# 🦊 Anti BSR v2.1 Pro (GeckoView Engine)
+# 🦊 Anti BSR v2.1 Pro (GeckoView ইঞ্জিন)
 
-**Anti BSR v2.1 Pro** is a native Android anti-detect browser powered by **Mozilla GeckoView 134.x (Firefox C++ Engine)**, engineered specifically for high-speed X (Twitter) multi-account marketing, isolated profile management, and mobile-first workflows.
-
----
-
-## 🚀 Key Features (v2.1 Pro)
-
-### 🦊 1. Native GeckoView Engine & Anti-Detect Isolation
-* **Real Firefox C++ Engine:** Replaces standard Android WebView with Mozilla GeckoView `134.x` for authentic TLS/JA4 fingerprints.
-* **Per-Profile Container Isolation (`contextId`):** Separate cookies, cache, and sessions for every profile.
-* **Authentic Mobile User-Agents:** Generates realistic Firefox Android UAs matching the native engine.
-* **Stealth & Privacy:** Native `dom.webdriver.enabled: false` and `media.peerconnection.enabled: false` (WebRTC leak block).
-* **Zero-Lag Optimization:** Reduced X animations (`prefersReducedMotion`), disabled console bloat, and passive credential capture for smooth performance on mid-range Android devices.
-
-### 🎨 2. Modern Pro Control Room
-* **Hacker (Dark) & Light Themes:** Clean card-based dashboard with instant theme toggle.
-* **Bottom Navigation Architecture:** Dedicated tabs for **Profiles**, **Proxies**, **+ Quick Create**, **Settings**, and **Tools**.
-* **Folder & Serial Management:** Custom folders, 1-click serial organization, search/filter, duplicate profile, and Trash Bin restore.
-* **Bulk Profile Creator:** Create 1 to 10,000 profiles in one tap with optional line-by-line bulk proxy assignment.
-* **Dedicated Proxy Vault:** Save, manage, and assign HTTP / HTTPS / SOCKS5 proxies (`ip:port:user:pass` or `socks5://ip:port`).
-
-### 🍪 3. Full `HttpOnly` Cookie Vault & X Automation
-* **Multi-Container Cookie Engine:** Extracts and imports `auth_token` and `ct0` across all GeckoView cookie stores in **Header String (Google Sheets Ready)**, **Pure JSON**, and **Netscape** formats.
-* **Floating `🚀V2 • AI` Dock (X/Twitter Only):**
-  * **V2 X-Card Auto-Post:** Fetch Ads `card://` URI and auto-post directly.
-  * **Built-in AI Assistant:** Live Gemini API integration + offline Name/Password/Viral Hook generator.
-  * **Smart Video Sniffer:** Auto-detects `.mp4`, `.m3u8`, and `video.twimg.com` streams.
-  * **1-Tap Bug Snapshot:** Saves page URL and issue notes to local logs.
-* **Firefox `.xpi` Extension Support:** Install extensions directly from `.xpi` URLs or `addons.mozilla.org`.
-* **4-API X Live Checker:** Check `LIVE` vs `SUSPENDED` account status without opening profiles.
-
-### ☁️ 4. Cloud Sync, Backup & Auto-Build
-* **Quota-Safe Firebase Sync:** Manual batch REST upload/restore to Firebase Realtime Database.
-* **Full Offline ZIP Backup:** Export and restore all profiles, proxies, and settings via `Downloads/AntiBSR_v2_Exports`.
-* **GitHub Actions Auto-Release:** Automatically compiles `Anti_BSR_v2.1_Pro_GeckoEngine.apk` and publishes direct downloads under **Releases**.
+**Anti BSR v2.1 Pro** হলো অ্যান্ড্রয়েডের জন্য নির্মিত একটি নেটিভ **Mozilla GeckoView 134.x (আসল Firefox C++ ইঞ্জিন)** ভিত্তিক প্রফেশনাল অ্যান্টি-ডিটেক্ট ব্রাউজার। এটি বিশেষভাবে **X (Twitter) মাল্টি-অ্যাকাউন্ট মার্কেটিং**, আইসোলেটেড প্রোফাইল ম্যানেজমেন্ট এবং মোবাইল-ফার্স্ট হাই-স্পিড কাজের জন্য ডিজাইন করা হয়েছে।
 
 ---
 
-## 📥 Download Latest APK
-Go to the **[Releases](../../releases)** tab to download the latest `Anti_BSR_v2.1_Pro_GeckoEngine.apk` directly without unzipping.
+## ✨ মূল ফিচারসমূহ (v2.1 Pro)
+
+### 🦊 ১. নেটিভ GeckoView ইঞ্জিন ও অ্যান্টি-ডিটেক্ট আইসোলেশন
+* **আসল Firefox C++ ইঞ্জিন:** সাধারণ Android WebView বাদ দিয়ে Mozilla GeckoView `134.x` ব্যবহার করা হয়েছে, ফলে ব্রাউজারের TLS/JA4 ফিঙ্গারপ্রিন্ট অনেক বেশি স্বাভাবিক ও বিশ্বাসযোগ্য হয়।
+* **প্রোফাইল-ভিত্তিক কনটেইনার (`contextId`):** প্রতিটি প্রোফাইলের কুকি, ক্যাশ এবং সেশন সম্পূর্ণ আলাদা কনটেইনারে সংরক্ষিত থাকে।
+* **অথেনটিক মোবাইল User-Agent:** নেটিভ ইঞ্জিনের সাথে সামঞ্জস্যপূর্ণ আসল Firefox Android User-Agent অটো-জেনারেট হয়।
+* **স্টেলথ ও প্রাইভেসি:** নেটিভভাবে `dom.webdriver.enabled: false` এবং `media.peerconnection.enabled: false` (WebRTC লিক ব্লক) সেট করা আছে।
+* **জিরো-ল্যাগ অপ্টিমাইজেশন:** X-এর ভারী অ্যানিমেশন কমানো (`prefersReducedMotion`), কনসোল লগ বন্ধ রাখা এবং হালকা ব্যাকগ্রাউন্ড প্রসেসের কারণে মিড-রেঞ্জ ফোনেও স্মুথ চলে।
+
+### 🎨 ২. আধুনিক প্রো কন্ট্রোল রুম (MAIT-Style UI)
+* **Hacker (Dark) ও Light থিম:** পরিষ্কার কার্ড-ভিত্তিক ড্যাশবোর্ড এবং ১-ট্যাপে থিম পরিবর্তনের সুবিধা।
+* **বটম নেভিগেশন বার:** নিচে আলাদা **Profiles**, **Proxies**, **+ Quick Create**, **Settings** এবং **Tools** ট্যাব।
+* **ফোল্ডার ও সিরিয়াল সিস্টেম:** কাস্টম ফোল্ডার তৈরি, ১-ক্লিকে `#1` থেকে সিরিয়াল সাজানো, সার্চ/ফিল্টার, প্রোফাইল ডুপ্লিকেট এবং ট্র্যাশ বিন থেকে রিস্টোর।
+* **বাল্ক প্রোফাইল ক্রিয়েটর:** এক ক্লিকে ১ থেকে ১০,০০০ পর্যন্ত প্রোফাইল তৈরি এবং লাইন-বাই-লাইন বাল্ক প্রক্সি অ্যাসাইন।
+* **আলাদা Proxy Vault:** HTTP / HTTPS / SOCKS5 প্রক্সি (`ip:port:user:pass` অথবা `socks5://ip:port`) সেভ ও ম্যানেজ করার সুবিধা।
+
+### 🍪 ৩. ফুল `HttpOnly` কুকি ভল্ট ও X অটোমেশন
+* **মাল্টি-কনটেইনার কুকি ইঞ্জিন:** GeckoView-এর সব কনটেইনার থেকে `auth_token` ও `ct0` সহ সব `HttpOnly` কুকি **Header String (Google Sheets Ready)**, **Pure JSON** এবং **Netscape** ফরম্যাটে এক্সপোর্ট ও ইমপোর্ট করা যায়।
+* **ফ্লোটিং `🚀V2 • AI` ডক (শুধু X/Twitter-এ):**
+  * **V2 X-Card Auto-Post:** Ads Tweet থেকে `card://` URI বের করে সরাসরি অটো পোস্ট।
+  * **বিল্ট-ইন AI অ্যাসিস্ট্যান্ট:** Gemini API Key দিয়ে লাইভ AI পোস্ট তৈরি, অথবা API ছাড়াই অফলাইনে নাম, পাসওয়ার্ড ও ভাইরাল হুক জেনারেট।
+  * **স্মার্ট ভিডিও স্নিফার:** `.mp4`, `.m3u8` এবং `video.twimg.com` ভিডিও লিংক অটো ডিটেক্ট।
+  * **১-ট্যাপ বাগ স্ন্যাপশট:** কোনো পেজে সমস্যা হলে URL ও নোটসহ লোকাল লগে সেভ।
+* **Firefox `.xpi` এক্সটেনশন সাপোর্ট:** সরাসরি `.xpi` লিংক বা `addons.mozilla.org` থেকে এক্সটেনশন ইনস্টল।
+* **৪-API X লাইভ চেকার:** প্রোফাইল ওপেন না করেই বাইরে থেকে `LIVE` বনাম `SUSPENDED` স্ট্যাটাস চেক।
+
+### ☁️ ৪. ক্লাউড সিঙ্ক, ব্যাকআপ ও অটো-বিল্ড
+* **কোটা-সেফ Firebase সিঙ্ক:** ম্যানুয়াল ব্যাচ REST আপলোড/রিস্টোর সিস্টেম, যাতে ফ্রি Firebase লিমিট দ্রুত শেষ না হয়।
+* **অফলাইন ফুল ZIP ব্যাকআপ:** সব প্রোফাইল, প্রক্সি ও সেটিংস `Downloads/AntiBSR_v2_Exports` ফোল্ডারে ZIP আকারে ব্যাকআপ ও রিস্টোর।
+* **GitHub Actions অটো-রিলিজ:** কোড পুশ করলেই অটোমেটিক `Anti_BSR_v2.1_Pro_GeckoEngine.apk` বিল্ড হয়ে সরাসরি **Releases** সেকশনে পাবলিশ হয়।
+
+---
+
+## ⚠️ সীমাবদ্ধতা ও বাস্তব সতর্কতা (Known Limitations)
+
+1. **RAM ও প্রথম লোডিং:** আসল Firefox C++ ইঞ্জিন হওয়ায় ৩–৪ GB RAM-এর ফোনে প্রথমবার প্রোফাইল ওপেন হতে ২–৪ সেকেন্ড সময় নিতে পারে।
+2. **Chrome `.crx` এক্সটেনশন:** এটি GeckoView ইঞ্জিন হওয়ায় শুধু Firefox `.xpi` এক্সটেনশন সমর্থন করে; Google Chrome-এর `.crx` এক্সটেনশন এতে চলবে না।
+3. **IP ও আচরণগত লিমিট:** ব্রাউজার ইঞ্জিন রিয়েল হলেও একই নোংরা IP থেকে দ্রুত সাইনআপ বা স্প্যাম করলে X ক্যাপচা বা লক দিতে পারে। তাই প্রতি নতুন অ্যাকাউন্টের আগে **Airplane Mode ON/OFF** (ক্লিন সিম IP) বা ক্লিন প্রক্সি ব্যবহার করা জরুরি।
+4. **Public রেপো সিকিউরিটি:** ফ্রি আনলিমিটেড GitHub Actions বিল্ডের জন্য রেপোটি Public রাখা হয়েছে—তাই কখনোই এই রেপোতে কোনো কুকি, পাসওয়ার্ড বা ব্যক্তিগত API/Token পুশ করবেন না।
+
+---
+
+## 📥 লেটেস্ট APK ডাউনলোড
+জিপ আনজিপ করার ঝামেলা ছাড়াই সরাসরি `.apk` ডাউনলোড করতে **[Releases](../../releases)** ট্যাবে যান এবং লেটেস্ট `Anti_BSR_v2.1_Pro_GeckoEngine.apk` নামিয়ে ইনস্টল করুন।
