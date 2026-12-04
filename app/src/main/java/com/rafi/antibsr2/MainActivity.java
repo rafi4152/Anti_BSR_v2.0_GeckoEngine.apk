@@ -8,9 +8,12 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -23,6 +26,7 @@ import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowInsets;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -58,16 +62,15 @@ public class MainActivity extends Activity {
     private String currentFolder = "All Profiles";
     private String searchQ = "";
     private boolean selectMode = false;
-    private int activeTab = 0; // 0=Profiles, 1=Proxies, 2=Settings, 3=Tools
+    private int activeTab = 0;
     private Handler handler = new Handler(Looper.getMainLooper());
     private static final int REQ_RESTORE_ZIP = 401;
 
-    // UI Customization state
-    private int themeIdx = 0; // 0=Hacker, 1=OLED, 2=Midnight, 3=Cyber, 4=Light
+    private int themeIdx = 0;
     private String customAccent = "#00E676";
-    private int cardDensity = 1; // 0=Compact, 1=Standard, 2=Detailed
+    private int cardDensity = 1;
     private int cardRadius = 15;
-    private float fontScale = 1.0f;
+    private float fontScale = 1.05f;
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
     private float spf(float base) { return base * fontScale; }
@@ -89,17 +92,20 @@ public class MainActivity extends Activity {
     private String borderCard() {
         if (themeIdx == 4) return "#CBD5E1";
         if (themeIdx == 3) return "#3B1F63";
-        return "#1F2937";
+        return "#243247";
     }
     private String txtPrimary() { return themeIdx == 4 ? "#0F172A" : "#F8FAFC"; }
     private String txtSub() { return themeIdx == 4 ? "#475569" : "#94A3B8"; }
     private String accent() { return customAccent; }
 
-    private GradientDrawable roundBox(String fill, String stroke, int rad) {
+    private Drawable rippleBox(String fill, String stroke, int rad) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(Color.parseColor(fill));
         g.setCornerRadius(dp(rad));
         if (stroke != null) g.setStroke(dp(1), Color.parseColor(stroke));
+        if (Build.VERSION.SDK_INT >= 21) {
+            return new RippleDrawable(ColorStateList.valueOf(Color.parseColor("#44FFFFFF")), g, null);
+        }
         return g;
     }
 
@@ -107,7 +113,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         installGlobalCrashGuard();
-        setTaskDescription(new ActivityManager.TaskDescription("Anti BSR v2.0 Ultra"));
+        setTaskDescription(new ActivityManager.TaskDescription("Anti BSR v2.0"));
         sp = getSharedPreferences("ABSR_V2", MODE_PRIVATE);
         loadUiPrefs();
         loadFolders();
@@ -128,7 +134,7 @@ public class MainActivity extends Activity {
         customAccent = sp.getString("ui_accent", "#00E676");
         cardDensity = sp.getInt("ui_density", 1);
         cardRadius = sp.getInt("ui_radius", 15);
-        fontScale = sp.getFloat("ui_font", 1.0f);
+        fontScale = sp.getFloat("ui_font", 1.05f);
     }
 
     @Override
@@ -183,37 +189,46 @@ public class MainActivity extends Activity {
         rootLayout = new LinearLayout(this);
         rootLayout.setOrientation(LinearLayout.VERTICAL);
         rootLayout.setBackgroundColor(Color.parseColor(bgMain()));
+        rootLayout.setFitsSystemWindows(true);
+        if (Build.VERSION.SDK_INT >= 20) {
+            rootLayout.setOnApplyWindowInsetsListener((v, insets) -> {
+                int top = insets.getSystemWindowInsetTop();
+                int bot = insets.getSystemWindowInsetBottom();
+                v.setPadding(0, top, 0, bot);
+                return insets;
+            });
+        }
 
-        // Top Bar
+        // Top Bar (Zero Status Bar Overlap!)
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setBackgroundColor(Color.parseColor(bgCard()));
-        topBar.setPadding(dp(12), dp(10), dp(12), dp(10));
+        topBar.setPadding(dp(14), dp(12), dp(14), dp(12));
 
         TextView badge = new TextView(this);
         badge.setText("🦊");
-        badge.setTextSize(17);
+        badge.setTextSize(20);
         badge.setGravity(Gravity.CENTER);
-        badge.setBackground(roundBox(bgMain(), accent(), 14));
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(36), dp(36));
-        blp.setMargins(0, 0, dp(9), 0);
+        badge.setBackground(rippleBox(bgMain(), accent(), 14));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        blp.setMargins(0, 0, dp(10), 0);
         badge.setLayoutParams(blp);
 
         TextView title = new TextView(this);
-        title.setText("ANTI BSR v2.0\nULTRA PRO ENGINE");
+        title.setText("ANTI BSR v2.0\nPRO GECKO ENGINE");
         title.setTextColor(Color.parseColor(accent()));
-        title.setTextSize(spf(12.5f));
+        title.setTextSize(spf(13f));
         title.setTypeface(null, Typeface.BOLD);
         title.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         Button bSel = new Button(this);
-        bSel.setText(selectMode ? "✕ Exit Sel" : "☑️ Select");
+        bSel.setText(selectMode ? "✕ Exit" : "☑️ Select");
         bSel.setTextColor(selectMode ? Color.WHITE : Color.parseColor(accent()));
-        bSel.setTextSize(10.5f); bSel.setAllCaps(false); bSel.setTypeface(null, Typeface.BOLD);
+        bSel.setTextSize(11.5f); bSel.setAllCaps(false); bSel.setTypeface(null, Typeface.BOLD);
         bSel.setMinHeight(0); bSel.setMinimumHeight(0);
-        bSel.setPadding(dp(10), dp(6), dp(10), dp(6));
-        bSel.setBackground(roundBox(selectMode ? "#E11D48" : bgMain(), selectMode ? null : accent(), 16));
+        bSel.setPadding(dp(12), dp(8), dp(12), dp(8));
+        bSel.setBackground(rippleBox(selectMode ? "#E11D48" : bgMain(), selectMode ? null : accent(), 16));
         bSel.setOnClickListener(v -> {
             selectMode = !selectMode;
             if (!selectMode) selectedIds.clear();
@@ -223,23 +238,22 @@ public class MainActivity extends Activity {
 
         Button bUi = new Button(this);
         bUi.setText("🎨");
-        bUi.setTextSize(14);
+        bUi.setTextSize(16);
         bUi.setMinHeight(0); bUi.setMinimumHeight(0);
-        bUi.setPadding(dp(9), dp(5), dp(9), dp(5));
-        bUi.setBackground(roundBox(bgMain(), borderCard(), 16));
+        bUi.setPadding(dp(10), dp(7), dp(10), dp(7));
+        bUi.setBackground(rippleBox(bgMain(), borderCard(), 16));
         LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        ulp.setMargins(dp(6), 0, 0, 0);
+        ulp.setMargins(dp(7), 0, 0, 0);
         bUi.setLayoutParams(ulp);
         bUi.setOnClickListener(v -> showUiCustomizerDialog());
 
         topBar.addView(badge); topBar.addView(title); topBar.addView(bSel); topBar.addView(bUi);
 
-        // Bulk Select Action Strip (only visible in Select Mode)
         bulkBar = new LinearLayout(this);
         bulkBar.setOrientation(LinearLayout.HORIZONTAL);
         bulkBar.setGravity(Gravity.CENTER_VERTICAL);
         bulkBar.setBackgroundColor(Color.parseColor("#1E293B"));
-        bulkBar.setPadding(dp(8), dp(6), dp(8), dp(6));
+        bulkBar.setPadding(dp(10), dp(8), dp(10), dp(8));
         bulkBar.setVisibility(selectMode ? View.VISIBLE : View.GONE);
 
         Button bAll = miniBtn("All", "#0284C7", v -> {
@@ -261,15 +275,15 @@ public class MainActivity extends Activity {
         sv.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         contentContainer = new LinearLayout(this);
         contentContainer.setOrientation(LinearLayout.VERTICAL);
-        contentContainer.setPadding(dp(12), dp(10), dp(12), dp(24));
+        contentContainer.setPadding(dp(12), dp(10), dp(12), dp(20));
         sv.addView(contentContainer);
 
-        // Bottom Navigation Bar
+        // Clean Styled Bottom Navigation Bar (Zero System Nav Overlap!)
         bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.HORIZONTAL);
         bottomBar.setGravity(Gravity.CENTER_VERTICAL);
         bottomBar.setBackgroundColor(Color.parseColor(bgCard()));
-        bottomBar.setPadding(dp(6), dp(8), dp(6), dp(8));
+        bottomBar.setPadding(dp(8), dp(8), dp(8), dp(10));
 
         bottomBar.addView(navItem("📚\nProfiles", 0));
         bottomBar.addView(navItem("🌐\nProxies", 1));
@@ -277,10 +291,10 @@ public class MainActivity extends Activity {
         Button fabPlus = new Button(this);
         fabPlus.setText("+");
         fabPlus.setTextColor(Color.BLACK);
-        fabPlus.setTextSize(22); fabPlus.setTypeface(null, Typeface.BOLD);
+        fabPlus.setTextSize(24); fabPlus.setTypeface(null, Typeface.BOLD);
         fabPlus.setMinHeight(0); fabPlus.setMinimumHeight(0);
-        fabPlus.setBackground(roundBox(accent(), null, 28));
-        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(dp(50), dp(50));
+        fabPlus.setBackground(rippleBox(accent(), null, 26));
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(dp(52), dp(52));
         flp.setMargins(dp(6), 0, dp(6), 0);
         fabPlus.setLayoutParams(flp);
         fabPlus.setOnClickListener(v -> showCreateMenuDialog());
@@ -298,9 +312,9 @@ public class MainActivity extends Activity {
 
     private Button miniBtn(String txt, String bg, View.OnClickListener click) {
         Button b = new Button(this);
-        b.setText(txt); b.setTextColor(Color.WHITE); b.setTextSize(11); b.setAllCaps(false); b.setTypeface(null, Typeface.BOLD);
-        b.setMinHeight(0); b.setMinimumHeight(0); b.setPadding(dp(10), dp(6), dp(10), dp(6));
-        b.setBackground(roundBox(bg, null, 10));
+        b.setText(txt); b.setTextColor(Color.WHITE); b.setTextSize(11.5f); b.setAllCaps(false); b.setTypeface(null, Typeface.BOLD);
+        b.setMinHeight(0); b.setMinimumHeight(0); b.setPadding(dp(12), dp(7), dp(12), dp(7));
+        b.setBackground(rippleBox(bg, null, 10));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, 0, dp(6), 0); b.setLayoutParams(lp);
         b.setOnClickListener(click);
@@ -308,20 +322,26 @@ public class MainActivity extends Activity {
     }
 
     private LinearLayout navItem(String label, final int tabIdx) {
+        boolean act = (activeTab == tabIdx);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
-        box.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        box.setBackground(rippleBox(act ? bgMain() : bgCard(), act ? accent() : borderCard(), 12));
+        box.setPadding(dp(4), dp(7), dp(4), dp(7));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(dp(3), 0, dp(3), 0);
+        box.setLayoutParams(lp);
         TextView tv = new TextView(this);
         tv.setText(label); tv.setGravity(Gravity.CENTER); tv.setTextSize(11);
-        tv.setTypeface(null, activeTab == tabIdx ? Typeface.BOLD : Typeface.NORMAL);
-        tv.setTextColor(Color.parseColor(activeTab == tabIdx ? accent() : txtSub()));
+        tv.setTypeface(null, act ? Typeface.BOLD : Typeface.NORMAL);
+        tv.setTextColor(Color.parseColor(act ? accent() : txtPrimary()));
         box.addView(tv);
         box.setOnClickListener(v -> { activeTab = tabIdx; buildRootShell(); renderActiveTab(); });
         return box;
     }
 
     private void renderActiveTab() {
+        if (isFinishing() || isDestroyed()) return;
         Button bb = bulkBar.findViewWithTag("BULK_BTN");
         if (bb != null) bb.setText("⚡ Bulk Edit (" + selectedIds.size() + ")");
         contentContainer.removeAllViews();
@@ -332,14 +352,13 @@ public class MainActivity extends Activity {
     }
 
     private void renderProfilesTab() {
-        // Backup Guard Status Pill
         int unsynced = ProfileStore.getUnsyncedExits(this);
         int limit = ProfileStore.getBackupGuardLimit(this);
         LinearLayout prot = new LinearLayout(this);
         prot.setOrientation(LinearLayout.HORIZONTAL);
         prot.setGravity(Gravity.CENTER_VERTICAL);
-        prot.setBackground(roundBox(bgCard(), unsynced >= limit ? "#F43F5E" : borderCard(), cardRadius));
-        prot.setPadding(dp(12), dp(10), dp(12), dp(10));
+        prot.setBackground(rippleBox(bgCard(), unsynced >= limit ? "#F43F5E" : borderCard(), cardRadius));
+        prot.setPadding(dp(12), dp(11), dp(12), dp(11));
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         plp.setMargins(0, 0, 0, dp(10));
         prot.setLayoutParams(plp);
@@ -347,13 +366,12 @@ public class MainActivity extends Activity {
         TextView pTxt = new TextView(this);
         pTxt.setText("🛡️ GeckoView 134 Native • 0-Masking Engine\n💾 Unsynced Exits: " + unsynced + "/" + limit + (unsynced >= limit ? " (ব্যাকআপ ওয়ার্নিং রেডি!)" : " (Safe)"));
         pTxt.setTextColor(Color.parseColor(unsynced >= limit ? "#F43F5E" : txtPrimary()));
-        pTxt.setTextSize(spf(11.5f));
+        pTxt.setTextSize(spf(12f));
         pTxt.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         prot.addView(pTxt);
         prot.setOnClickListener(v -> showBackupChoiceDialog(null));
         contentContainer.addView(prot);
 
-        // 4 Real Stats
         int liveCnt = 0, ckCnt = 0;
         for (int i = 0; i < profiles.length(); i++) {
             JSONObject o = profiles.optJSONObject(i);
@@ -373,12 +391,11 @@ public class MainActivity extends Activity {
         statsRow.addView(statCard(String.valueOf(proxies.length()), "Proxies", "#38BDF8"));
         contentContainer.addView(statsRow);
 
-        // Search + Bulk Lightning
         LinearLayout sRow = new LinearLayout(this);
         sRow.setOrientation(LinearLayout.HORIZONTAL);
         sRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams srlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        srlp.setMargins(0, 0, 0, dp(8));
+        srlp.setMargins(0, 0, 0, dp(9));
         sRow.setLayoutParams(srlp);
 
         EditText etS = new EditText(this);
@@ -386,9 +403,9 @@ public class MainActivity extends Activity {
         etS.setText(searchQ);
         etS.setTextColor(Color.parseColor(txtPrimary()));
         etS.setHintTextColor(Color.parseColor(txtSub()));
-        etS.setTextSize(spf(12.5f)); etS.setSingleLine(true);
-        etS.setBackground(roundBox(bgCard(), borderCard(), 12));
-        etS.setPadding(dp(12), dp(9), dp(12), dp(9));
+        etS.setTextSize(spf(13f)); etS.setSingleLine(true);
+        etS.setBackground(rippleBox(bgCard(), borderCard(), 12));
+        etS.setPadding(dp(12), dp(10), dp(12), dp(10));
         etS.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         etS.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
@@ -399,10 +416,10 @@ public class MainActivity extends Activity {
         Button bBolt = new Button(this);
         bBolt.setText("⚡");
         bBolt.setTextColor(Color.parseColor(accent()));
-        bBolt.setTextSize(16);
+        bBolt.setTextSize(17);
         bBolt.setMinHeight(0); bBolt.setMinimumHeight(0);
-        bBolt.setBackground(roundBox(bgCard(), borderCard(), 12));
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(42), dp(40));
+        bBolt.setBackground(rippleBox(bgCard(), borderCard(), 12));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(44), dp(42));
         blp.setMargins(dp(7), 0, 0, 0);
         bBolt.setLayoutParams(blp);
         bBolt.setOnClickListener(v -> showQuickPowerMenu());
@@ -410,30 +427,29 @@ public class MainActivity extends Activity {
         sRow.addView(etS); sRow.addView(bBolt);
         contentContainer.addView(sRow);
 
-        // Folders
         HorizontalScrollView fScr = new HorizontalScrollView(this);
         fScr.setHorizontalScrollBarEnabled(false);
         LinearLayout fStrip = new LinearLayout(this);
         fStrip.setOrientation(LinearLayout.HORIZONTAL);
-        fStrip.setPadding(0, 0, 0, dp(9));
+        fStrip.setPadding(0, 0, 0, dp(10));
         for (final String f : folders) {
             boolean act = f.equals(currentFolder);
             Button pb = new Button(this);
             pb.setText(f);
             pb.setTextColor(act ? Color.BLACK : Color.parseColor(txtPrimary()));
-            pb.setTextSize(11); pb.setAllCaps(false); pb.setTypeface(null, Typeface.BOLD);
+            pb.setTextSize(11.5f); pb.setAllCaps(false); pb.setTypeface(null, Typeface.BOLD);
             pb.setMinHeight(0); pb.setMinimumHeight(0);
-            pb.setPadding(dp(12), dp(6), dp(12), dp(6));
-            pb.setBackground(roundBox(act ? accent() : bgCard(), act ? null : borderCard(), 20));
+            pb.setPadding(dp(14), dp(7), dp(14), dp(7));
+            pb.setBackground(rippleBox(act ? accent() : bgCard(), act ? null : borderCard(), 20));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             lp.setMargins(0, 0, dp(7), 0); pb.setLayoutParams(lp);
             pb.setOnClickListener(v -> { currentFolder = f; renderActiveTab(); });
             fStrip.addView(pb);
         }
         Button addF = new Button(this);
-        addF.setText("+ Folder"); addF.setTextColor(Color.parseColor(accent())); addF.setTextSize(11); addF.setAllCaps(false);
-        addF.setMinHeight(0); addF.setMinimumHeight(0); addF.setPadding(dp(10), dp(6), dp(10), dp(6));
-        addF.setBackground(roundBox(bgCard(), accent(), 20));
+        addF.setText("+ Folder"); addF.setTextColor(Color.parseColor(accent())); addF.setTextSize(11.5f); addF.setAllCaps(false);
+        addF.setMinHeight(0); addF.setMinimumHeight(0); addF.setPadding(dp(12), dp(7), dp(12), dp(7));
+        addF.setBackground(rippleBox(bgCard(), accent(), 20));
         addF.setOnClickListener(v -> showAddFolderDialog());
         fStrip.addView(addF);
         fScr.addView(fStrip);
@@ -454,7 +470,7 @@ public class MainActivity extends Activity {
         boolean showProxy = sp.getBoolean("show_proxy", true);
         boolean showCk = sp.getBoolean("show_ck", true);
         boolean showNote = sp.getBoolean("show_note", true);
-        int padV = cardDensity == 0 ? 7 : (cardDensity == 2 ? 14 : 10);
+        int padV = cardDensity == 0 ? 8 : (cardDensity == 2 ? 15 : 12);
 
         for (int i = 0; i < profiles.length(); i++) {
             final int idx = i;
@@ -479,10 +495,10 @@ public class MainActivity extends Activity {
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.HORIZONTAL);
             card.setGravity(Gravity.CENTER_VERTICAL);
-            card.setBackground(roundBox(bgCard(), isSel ? accent() : borderCard(), cardRadius));
-            card.setPadding(dp(10), dp(padV), dp(8), dp(padV));
+            card.setBackground(rippleBox(bgCard(), isSel ? accent() : borderCard(), cardRadius));
+            card.setPadding(dp(12), dp(padV), dp(10), dp(padV));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            clp.setMargins(0, 0, 0, dp(8));
+            clp.setMargins(0, 0, 0, dp(9));
             card.setLayoutParams(clp);
 
             if (selectMode) {
@@ -492,17 +508,17 @@ public class MainActivity extends Activity {
                     if (ch) selectedIds.add(pid); else selectedIds.remove(pid);
                     Button bb = bulkBar.findViewWithTag("BULK_BTN");
                     if (bb != null) bb.setText("⚡ Bulk Edit (" + selectedIds.size() + ")");
-                    card.setBackground(roundBox(bgCard(), ch ? accent() : borderCard(), cardRadius));
+                    card.setBackground(rippleBox(bgCard(), ch ? accent() : borderCard(), cardRadius));
                 });
                 card.addView(cb);
             } else {
                 TextView icon = new TextView(this);
                 icon.setText(p.optBoolean("pinned", false) ? "📌" : "🦊");
-                icon.setTextSize(cardDensity == 0 ? 17 : 20);
+                icon.setTextSize(cardDensity == 0 ? 18 : 22);
                 icon.setGravity(Gravity.CENTER);
-                icon.setBackground(roundBox(bgMain(), dotColor, 12));
-                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(cardDensity == 0 ? 36 : 42), dp(cardDensity == 0 ? 36 : 42));
-                ilp.setMargins(0, 0, dp(10), 0);
+                icon.setBackground(rippleBox(bgMain(), dotColor, 13));
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(cardDensity == 0 ? 38 : 46), dp(cardDensity == 0 ? 38 : 46));
+                ilp.setMargins(0, 0, dp(11), 0);
                 icon.setLayoutParams(ilp);
                 card.addView(icon);
             }
@@ -515,7 +531,7 @@ public class MainActivity extends Activity {
             TextView tvTitle = new TextView(this);
             tvTitle.setText(titleStr);
             tvTitle.setTextColor(Color.parseColor(txtPrimary()));
-            tvTitle.setTextSize(spf(cardDensity == 0 ? 12.5f : 13.5f));
+            tvTitle.setTextSize(spf(cardDensity == 0 ? 13f : 14f));
             tvTitle.setTypeface(null, Typeface.BOLD);
             tvTitle.setSingleLine(true);
             mid.addView(tvTitle);
@@ -533,27 +549,27 @@ public class MainActivity extends Activity {
             TextView tvSub = new TextView(this);
             tvSub.setText(sub.toString());
             tvSub.setTextColor(Color.parseColor(txtSub()));
-            tvSub.setTextSize(spf(10.5f));
+            tvSub.setTextSize(spf(11f));
             mid.addView(tvSub);
 
             Button bPlay = new Button(this);
             bPlay.setText("▶");
             bPlay.setTextColor(Color.BLACK);
-            bPlay.setTextSize(13);
+            bPlay.setTextSize(15);
             bPlay.setMinHeight(0); bPlay.setMinimumHeight(0);
-            bPlay.setBackground(roundBox(accent(), null, 20));
-            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(38), dp(38));
-            plp.setMargins(dp(6), 0, dp(3), 0);
+            bPlay.setBackground(rippleBox(accent(), null, 22));
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(42), dp(42));
+            plp.setMargins(dp(7), 0, dp(4), 0);
             bPlay.setLayoutParams(plp);
             bPlay.setOnClickListener(v -> launchProfileWithBackupGuard(idx));
 
             Button bMenu = new Button(this);
             bMenu.setText("⋮");
             bMenu.setTextColor(Color.parseColor(txtPrimary()));
-            bMenu.setTextSize(17);
+            bMenu.setTextSize(18);
             bMenu.setMinHeight(0); bMenu.setMinimumHeight(0);
-            bMenu.setBackgroundColor(Color.TRANSPARENT);
-            bMenu.setLayoutParams(new LinearLayout.LayoutParams(dp(28), dp(38)));
+            bMenu.setBackground(rippleBox(bgMain(), borderCard(), 10));
+            bMenu.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(42)));
             bMenu.setOnClickListener(v -> showProfileMenu(idx));
 
             card.setOnLongClickListener(v -> {
@@ -569,7 +585,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    // 5-Account Exit Auto-Backup Warning before launching 6th account!
     private void launchProfileWithBackupGuard(final int idx) {
         int unsynced = ProfileStore.getUnsyncedExits(this);
         int limit = ProfileStore.getBackupGuardLimit(this);
@@ -634,14 +649,14 @@ public class MainActivity extends Activity {
     private LinearLayout statCard(String big, String lbl, String color) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(roundBox(bgCard(), borderCard(), 12));
-        c.setPadding(dp(8), dp(8), dp(8), dp(8));
+        c.setBackground(rippleBox(bgCard(), borderCard(), 12));
+        c.setPadding(dp(9), dp(9), dp(9), dp(9));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         lp.setMargins(dp(2), 0, dp(2), 0); c.setLayoutParams(lp);
         TextView t1 = new TextView(this);
-        t1.setText(big); t1.setTextColor(Color.parseColor(color)); t1.setTextSize(17); t1.setTypeface(null, Typeface.BOLD);
+        t1.setText(big); t1.setTextColor(Color.parseColor(color)); t1.setTextSize(18); t1.setTypeface(null, Typeface.BOLD);
         TextView t2 = new TextView(this);
-        t2.setText(lbl); t2.setTextColor(Color.parseColor(txtSub())); t2.setTextSize(10);
+        t2.setText(lbl); t2.setTextColor(Color.parseColor(txtSub())); t2.setTextSize(10.5f);
         c.addView(t1); c.addView(t2);
         return c;
     }
@@ -680,19 +695,18 @@ public class MainActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setBackground(roundBox(bgCard(), borderCard(), 12));
-            row.setPadding(dp(10), dp(8), dp(8), dp(8));
+            row.setBackground(rippleBox(bgCard(), borderCard(), 12));
+            row.setPadding(dp(10), dp(9), dp(8), dp(9));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             lp.setMargins(0, dp(7), 0, 0); row.setLayoutParams(lp);
 
             TextView t = new TextView(this);
             t.setText((i + 1) + ". " + px);
-            t.setTextColor(Color.parseColor(txtPrimary())); t.setTextSize(11.5f);
+            t.setTextColor(Color.parseColor(txtPrimary())); t.setTextSize(12f);
             t.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
             Button bTst = miniBtn("Ping", "#059669", v -> runProxyTestDialog(px));
-            Button del = new Button(this); del.setText("🗑️"); del.setBackgroundColor(Color.TRANSPARENT);
-            del.setOnClickListener(v -> { proxies.remove(pi); ProfileStore.saveProxies(this, proxies); renderActiveTab(); });
+            Button del = miniBtn("🗑️", "#E11D48", v -> { proxies.remove(pi); ProfileStore.saveProxies(this, proxies); renderActiveTab(); });
             row.addView(t); row.addView(bTst); row.addView(del);
             contentContainer.addView(row);
         }
@@ -702,17 +716,20 @@ public class MainActivity extends Activity {
         Toast.makeText(this, "Testing IP & Ping...", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             final String res = IdentityGenerator.testProxyOrDirect(px);
-            handler.post(() -> new AlertDialog.Builder(this)
-                .setTitle(px.isEmpty() ? "📡 Direct Connection IP" : "📡 Proxy Test")
-                .setMessage(res)
-                .setPositiveButton("OK", null).show());
+            handler.post(() -> {
+                if (!isFinishing() && !isDestroyed()) {
+                    new AlertDialog.Builder(this)
+                        .setTitle(px.isEmpty() ? "📡 Direct Connection IP" : "📡 Proxy Test")
+                        .setMessage(res)
+                        .setPositiveButton("OK", null).show();
+                }
+            });
         }).start();
     }
 
     private void renderSettingsTab() {
         contentContainer.addView(actionCard("🎨 UI, Theme & Card Customizer Studio", "ডার্ক/OLED/লাইট থিম, Accent কালার, ফন্ট সাইজ, কার্ড ঘনত্ব কাস্টমাইজ করো", v -> showUiCustomizerDialog()));
         contentContainer.addView(actionCard("⚡ Engine, Backup Guard (5-Limit), AI & Hot-Patch", "৫ প্রোফাইল ব্যাকআপ ওয়ার্নিং লিমিট, Firebase, Gemini Key ও রিমোট হট-প্যাচ সেট করো", v -> showEngineSettings()));
-        contentContainer.addView(actionCard("🧩 Auto-Install Essential Extensions (.xpi)", "uBlock Origin, Cookie-Editor ইত্যাদি ব্রাউজারে অটো-ইনস্টল অন/অফ করো", v -> showAutoExtensionsSettings()));
         contentContainer.addView(actionCard("☁️ Firebase Cloud Sync", "সব প্রোফাইল ক্লাউডে আপলোড বা অন্য ফোনে রিস্টোর করো", v -> showFirebaseSyncDialog()));
         contentContainer.addView(actionCard("🗜️ Full ZIP Backup & Restore", "Downloads/AntiBSR_v2_Exports-এ ফুল ব্যাকআপ নাও বা রিস্টোর করো", v -> showZipBackupDialog()));
     }
@@ -730,25 +747,25 @@ public class MainActivity extends Activity {
     private LinearLayout actionCard(String title, String sub, View.OnClickListener click) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(roundBox(bgCard(), borderCard(), cardRadius));
-        c.setPadding(dp(13), dp(12), dp(13), dp(12));
+        c.setBackground(rippleBox(bgCard(), borderCard(), cardRadius));
+        c.setPadding(dp(14), dp(13), dp(14), dp(13));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, 0, 0, dp(9)); c.setLayoutParams(lp);
         TextView t1 = new TextView(this);
         t1.setText(title); t1.setTextColor(Color.parseColor(txtPrimary())); t1.setTextSize(spf(13.5f)); t1.setTypeface(null, Typeface.BOLD);
         TextView t2 = new TextView(this);
-        t2.setText(sub); t2.setTextColor(Color.parseColor(txtSub())); t2.setTextSize(spf(11f));
+        t2.setText(sub); t2.setTextColor(Color.parseColor(txtSub())); t2.setTextSize(spf(11.5f));
         c.addView(t1); c.addView(t2);
         c.setOnClickListener(click);
         return c;
     }
 
-    // Deep Categorized Profile Menu + Editor
     private void showProfileMenu(final int idx) {
         final JSONObject p = profiles.optJSONObject(idx);
         if (p == null) return;
         String[] opts = {
             "▶ Launch Browser",
+            "🎭 1-Tap Change / Rotate User-Agent",
             "🛠️ Full Pro Editor (Identity, Proxy, Stealth, Notes)",
             "🍪 Cookie Vault (Header / JSON / Netscape)",
             "🎲 Auto-Generate Identity (Free API + Offline)",
@@ -758,9 +775,19 @@ public class MainActivity extends Activity {
         };
         new AlertDialog.Builder(this).setTitle(p.optString("name")).setItems(opts, (d, w) -> {
             if (w == 0) launchProfileWithBackupGuard(idx);
-            else if (w == 1) showDeepProfileEditor(idx);
-            else if (w == 2) showProfileVaultDialog(idx);
-            else if (w == 3) {
+            else if (w == 1) {
+                try {
+                    String newUa = ProfileStore.generateRandomFirefoxUA();
+                    p.put("fp_mode", "custom");
+                    p.put("ua", newUa);
+                    profiles.put(idx, p);
+                    ProfileStore.saveProfiles(this, profiles);
+                    renderActiveTab();
+                    Toast.makeText(this, "UA Changed ✅\n" + newUa, Toast.LENGTH_LONG).show();
+                } catch (Exception ignored) {}
+            } else if (w == 2) showDeepProfileEditor(idx);
+            else if (w == 3) showProfileVaultDialog(idx);
+            else if (w == 4) {
                 Toast.makeText(this, "Generating Identity...", Toast.LENGTH_SHORT).show();
                 new Thread(() -> {
                     final JSONObject id = IdentityGenerator.generateIdentityOnlineOrOffline();
@@ -777,7 +804,7 @@ public class MainActivity extends Activity {
                         } catch (Exception ignored) {}
                     });
                 }).start();
-            } else if (w == 4) {
+            } else if (w == 5) {
                 try {
                     p.put("pinned", !p.optBoolean("pinned", false));
                     profiles.put(idx, p);
@@ -785,7 +812,7 @@ public class MainActivity extends Activity {
                     ProfileStore.saveProfiles(this, profiles);
                     renderActiveTab();
                 } catch (Exception ignored) {}
-            } else if (w == 5) {
+            } else if (w == 6) {
                 try {
                     JSONObject copy = new JSONObject(p.toString());
                     copy.put("id", "P" + System.currentTimeMillis() + "_" + new Random().nextInt(9999));
@@ -794,7 +821,7 @@ public class MainActivity extends Activity {
                     ProfileStore.saveProfiles(this, profiles);
                     renderActiveTab();
                 } catch (Exception ignored) {}
-            } else if (w == 6) {
+            } else if (w == 7) {
                 trash.put(p); profiles.remove(idx);
                 ProfileStore.saveTrash(this, trash); ProfileStore.saveProfiles(this, profiles);
                 renderActiveTab();
@@ -822,7 +849,12 @@ public class MainActivity extends Activity {
             final String[] fpOpts = {"🟢 Authentic Native (0 Masking - Recommended)", "🎭 Custom User-Agent Override"};
             spFp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, fpOpts));
             spFp.setSelection("custom".equals(p.optString("fp_mode", "native")) ? 1 : 0);
-            final EditText etUa = mkEdit("Custom User-Agent (if Custom mode)", p.optString("ua", ProfileStore.generateAuthenticNativeUA()));
+            final EditText etUa = mkEdit("Custom User-Agent", p.optString("ua", ProfileStore.generateAuthenticNativeUA()));
+            Button bRotUa = new Button(this); bRotUa.setText("🎲 Generate New Firefox UA");
+            bRotUa.setOnClickListener(v -> {
+                spFp.setSelection(1);
+                etUa.setText(ProfileStore.generateRandomFirefoxUA());
+            });
             final CheckBox cbDesk = new CheckBox(this); cbDesk.setText("Start in Desktop Mode"); cbDesk.setChecked(p.optBoolean("desktop", false));
             final CheckBox cbDock = new CheckBox(this); cbDock.setText("Enable Floating PRO Dock"); cbDock.setChecked(p.optBoolean("dock_on", true));
             final EditText etNote = mkEdit("Notes", p.optString("note"));
@@ -841,7 +873,7 @@ public class MainActivity extends Activity {
 
             lay.addView(bGen); lay.addView(etName); lay.addView(etFolder); lay.addView(etTag); lay.addView(etStart);
             lay.addView(etU); lay.addView(etEm); lay.addView(etPw); lay.addView(etDob);
-            lay.addView(etPx); lay.addView(spFp); lay.addView(etUa); lay.addView(cbDesk); lay.addView(cbDock); lay.addView(etNote);
+            lay.addView(etPx); lay.addView(spFp); lay.addView(etUa); lay.addView(bRotUa); lay.addView(cbDesk); lay.addView(cbDock); lay.addView(etNote);
             sv.addView(lay);
 
             new AlertDialog.Builder(this).setTitle("🛠️ Pro Editor: " + p.optString("name")).setView(sv)
@@ -872,11 +904,10 @@ public class MainActivity extends Activity {
 
     private EditText mkEdit(String hint, String val) {
         EditText et = new EditText(this);
-        et.setHint(hint); et.setText(val); et.setTextSize(12.5f);
+        et.setHint(hint); et.setText(val); et.setTextSize(13f);
         return et;
     }
 
-    // Multi-Select Bulk Edit Studio!
     private void showBulkEditSelectedDialog() {
         if (selectedIds.isEmpty()) { Toast.makeText(this, "আগে অন্তত ১টি প্রোফাইল সিলেক্ট করো!", Toast.LENGTH_SHORT).show(); return; }
         String[] actions = {
@@ -977,7 +1008,7 @@ public class MainActivity extends Activity {
 
         final Spinner spDen = new Spinner(this);
         spDen.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
-            new String[]{"Compact Cards (More Profiles)", "Standard Cards", "Detailed Cards (With Notes)"}));
+            new String[]{"Compact Cards", "Standard Cards", "Detailed Cards (With Notes)"}));
         spDen.setSelection(cardDensity);
 
         final CheckBox cbPx = new CheckBox(this); cbPx.setText("Show Proxy on Card"); cbPx.setChecked(sp.getBoolean("show_proxy", true));
@@ -996,20 +1027,6 @@ public class MainActivity extends Activity {
                     .putBoolean("show_proxy", cbPx.isChecked()).putBoolean("show_ck", cbCk.isChecked()).putBoolean("show_note", cbNt.isChecked()).apply();
                 buildRootShell(); renderActiveTab();
                 Toast.makeText(this, "UI Customized ✅", Toast.LENGTH_SHORT).show();
-            }).setNegativeButton("Cancel", null).show();
-    }
-
-    private void showAutoExtensionsSettings() {
-        LinearLayout lay = new LinearLayout(this);
-        lay.setOrientation(LinearLayout.VERTICAL); lay.setPadding(dp(16), dp(12), dp(16), dp(12));
-        final CheckBox cbUb = new CheckBox(this); cbUb.setText("Auto-Install uBlock Origin (Ad & Tracker Blocker)"); cbUb.setChecked(sp.getBoolean("ext_ublock", true));
-        final CheckBox cbCk = new CheckBox(this); cbCk.setText("Auto-Install Cookie-Editor (.xpi)"); cbCk.setChecked(sp.getBoolean("ext_cookie", false));
-        final CheckBox cbDr = new CheckBox(this); cbDr.setText("Auto-Install Dark Reader (.xpi)"); cbDr.setChecked(sp.getBoolean("ext_dark", false));
-        lay.addView(cbUb); lay.addView(cbCk); lay.addView(cbDr);
-        new AlertDialog.Builder(this).setTitle("🧩 Auto-Install Extensions (.xpi)").setView(lay)
-            .setPositiveButton("Save", (d, w) -> {
-                sp.edit().putBoolean("ext_ublock", cbUb.isChecked()).putBoolean("ext_cookie", cbCk.isChecked()).putBoolean("ext_dark", cbDr.isChecked()).apply();
-                Toast.makeText(this, "ব্রাউজার খুললেই অটো ইনস্টল হবে ✅", Toast.LENGTH_LONG).show();
             }).setNegativeButton("Cancel", null).show();
     }
 

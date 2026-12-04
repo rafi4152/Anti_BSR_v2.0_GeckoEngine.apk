@@ -11,9 +11,9 @@ android {
     defaultConfig {
         applicationId "com.rafi.antibsr2"
         minSdk 24
-        targetSdk 35
-        versionCode 25
-        versionName "2.0-Final-Ultra"
+        targetSdk 34
+        versionCode 26
+        versionName "2.0"
     }
 
     buildTypes {
