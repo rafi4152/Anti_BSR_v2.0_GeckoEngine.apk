@@ -32,12 +32,12 @@ import java.util.zip.ZipOutputStream;
 public class ProfileStore {
 
     private static final String[] MODELS = {
-        "SM-S928B", "SM-S918U", "SM-A556E", "SM-M346B", "Pixel 9 Pro", "Pixel 8 Pro",
-        "Pixel 8", "RMX3840", "RMX3710", "CPH2581", "23116PN5BC", "2312DRA50G", "V2324A"
+        "Pixel 9 Pro", "Pixel 8 Pro", "SM-S928B (S24 Ultra)", "SM-A556E (A55)",
+        "RMX3840 (Realme)", "CPH2581 (OnePlus)", "23116PN5BC (Xiaomi 14)"
     };
-    private static final String[] FF_VERS = {"132.0", "133.0", "134.0", "135.0", "136.0"};
+    private static final String[] FF_VERS = {"134.0", "133.0", "132.0"};
     private static final String[] AND_VERS = {"13", "14", "15"};
-    private static final String[] RES = {"360x800", "384x854", "390x844", "393x873", "412x915", "414x896"};
+    private static final String[] RES = {"360x800", "384x854", "393x873", "412x915"};
 
     public static File getInternalRoot(Context ctx) {
         File dir = new File(ctx.getFilesDir(), "antibsr_v2_data");
@@ -59,7 +59,6 @@ public class ProfileStore {
         return sdf.format(new Date());
     }
 
-    // Authentic Firefox Mobile User-Agent (matches GeckoView real TLS/JA4 fingerprint!)
     public static String generateRealFirefoxUA() {
         Random r = new Random();
         String a = AND_VERS[r.nextInt(AND_VERS.length)];
@@ -67,13 +66,8 @@ public class ProfileStore {
         return "Mozilla/5.0 (Android " + a + "; Mobile; rv:" + ff + ") Gecko/" + ff + " Firefox/" + ff;
     }
 
-    public static String randomResolution() {
-        return RES[new Random().nextInt(RES.length)];
-    }
-
-    public static String randomDeviceLabel() {
-        return MODELS[new Random().nextInt(MODELS.length)];
-    }
+    public static String randomResolution() { return RES[new Random().nextInt(RES.length)]; }
+    public static String randomDeviceLabel() { return MODELS[new Random().nextInt(MODELS.length)]; }
 
     public static void logBug(Context ctx, String tag, String msg) {
         try {
@@ -86,7 +80,7 @@ public class ProfileStore {
 
     public static File exportBugReportToDownloads(Context ctx) throws Exception {
         File src = new File(new File(getInternalRoot(ctx), "logs"), "bug_report.txt");
-        File out = new File(getExportDir(), "AntiBSR_v2_BugReport_" + System.currentTimeMillis() + ".txt");
+        File out = new File(getExportDir(), "AntiBSR_BugReport_" + System.currentTimeMillis() + ".txt");
         FileOutputStream fos = new FileOutputStream(out);
         if (src.exists()) {
             FileInputStream fis = new FileInputStream(src);
@@ -95,7 +89,7 @@ public class ProfileStore {
             while ((n = fis.read(buf)) > 0) fos.write(buf, 0, n);
             fis.close();
         } else {
-            fos.write(("[" + bdTime() + "] No crashes logged yet.\n").getBytes("UTF-8"));
+            fos.write(("[" + bdTime() + "] No errors logged.\n").getBytes("UTF-8"));
         }
         fos.close();
         return out;
@@ -110,9 +104,7 @@ public class ProfileStore {
             while ((line = br.readLine()) != null) sb.append(line);
             br.close();
             return new JSONArray(sb.toString());
-        } catch (Exception e) {
-            return new JSONArray();
-        }
+        } catch (Exception e) { return new JSONArray(); }
     }
 
     public static void saveArray(File f, JSONArray arr) {
@@ -129,6 +121,14 @@ public class ProfileStore {
 
     public static void saveProfiles(Context ctx, JSONArray arr) {
         saveArray(new File(new File(getInternalRoot(ctx), "profiles"), "profiles.json"), arr);
+    }
+
+    public static JSONArray loadProxies(Context ctx) {
+        return loadArray(new File(new File(getInternalRoot(ctx), "profiles"), "proxies.json"));
+    }
+
+    public static void saveProxies(Context ctx, JSONArray arr) {
+        saveArray(new File(new File(getInternalRoot(ctx), "profiles"), "proxies.json"), arr);
     }
 
     public static JSONArray loadTrash(Context ctx) {
@@ -198,41 +198,34 @@ public class ProfileStore {
         return res;
     }
 
-    // Quota-Safe Batch Firebase Realtime Database Sync (REST API - zero SDK bloat!)
     public static String syncToFirebase(Context ctx, boolean upload) throws Exception {
         SharedPreferences sp = ctx.getSharedPreferences("ABSR_V2", Context.MODE_PRIVATE);
         String dbUrl = sp.getString("fb_url", "").trim();
         String secret = sp.getString("fb_secret", "").trim();
         String user = sp.getString("workspace_user", "admin").replaceAll("[^a-zA-Z0-9_]", "_");
-        if (dbUrl.isEmpty()) throw new Exception("আগে সেটিংস থেকে Firebase Database URL সেট করুন!");
+        if (dbUrl.isEmpty()) throw new Exception("আগে Settings থেকে Firebase URL সেট করুন!");
         if (dbUrl.endsWith("/")) dbUrl = dbUrl.substring(0, dbUrl.length() - 1);
         String endpoint = dbUrl + "/antibsr_v2/" + user + "/profiles.json" + (secret.isEmpty() ? "" : "?auth=" + secret);
 
         HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
-        conn.setConnectTimeout(10000);
-        conn.setReadTimeout(10000);
+        conn.setConnectTimeout(10000); conn.setReadTimeout(10000);
         if (upload) {
-            conn.setRequestMethod("PUT");
-            conn.setDoOutput(true);
+            conn.setRequestMethod("PUT"); conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json");
             byte[] data = loadProfiles(ctx).toString().getBytes("UTF-8");
-            OutputStream os = conn.getOutputStream();
-            os.write(data);
-            os.close();
+            OutputStream os = conn.getOutputStream(); os.write(data); os.close();
             int code = conn.getResponseCode();
-            if (code >= 200 && code < 300) return "Firebase ক্লাউডে আপলোড সফল ✅ (" + data.length + " bytes)";
-            throw new Exception("Firebase Error HTTP " + code);
+            if (code >= 200 && code < 300) return "Firebase আপলোড সফল ✅ (" + data.length + " bytes)";
+            throw new Exception("Firebase HTTP " + code);
         } else {
             conn.setRequestMethod("GET");
-            int code = conn.getResponseCode();
-            if (code != 200) throw new Exception("Firebase Download Error HTTP " + code);
+            if (conn.getResponseCode() != 200) throw new Exception("Firebase Download Err");
             BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
-            StringBuilder sb = new StringBuilder();
-            String l;
+            StringBuilder sb = new StringBuilder(); String l;
             while ((l = br.readLine()) != null) sb.append(l);
             br.close();
             String raw = sb.toString().trim();
-            if (raw.equals("null") || raw.isEmpty()) return "ক্লাউডে কোনো ব্যাকআপ পাওয়া যায়নি!";
+            if (raw.equals("null") || raw.isEmpty()) return "ক্লাউডে কোনো ডাটা নেই!";
             JSONArray arr = new JSONArray(raw);
             saveProfiles(ctx, arr);
             return "Firebase থেকে " + arr.length() + "টি প্রোফাইল রিস্টোর হয়েছে ✅";
@@ -241,7 +234,7 @@ public class ProfileStore {
 
     public static File createFullZipBackup(Context ctx) throws Exception {
         File src = getInternalRoot(ctx);
-        File out = new File(getExportDir(), "AntiBSR_v2_Backup_" + System.currentTimeMillis() + ".zip");
+        File out = new File(getExportDir(), "AntiBSR_Backup_" + System.currentTimeMillis() + ".zip");
         ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(out)));
         zipRec(src, src, zos);
         zos.close();
@@ -257,11 +250,9 @@ public class ProfileStore {
                 String rel = root.toURI().relativize(f.toURI()).getPath();
                 zos.putNextEntry(new ZipEntry(rel));
                 FileInputStream fis = new FileInputStream(f);
-                byte[] buf = new byte[4096];
-                int n;
+                byte[] buf = new byte[4096]; int n;
                 while ((n = fis.read(buf)) > 0) zos.write(buf, 0, n);
-                fis.close();
-                zos.closeEntry();
+                fis.close(); zos.closeEntry();
             }
         }
     }
@@ -269,16 +260,14 @@ public class ProfileStore {
     public static void restoreFullZip(Context ctx, java.io.InputStream is) throws Exception {
         File dest = getInternalRoot(ctx);
         ZipInputStream zis = new ZipInputStream(is);
-        ZipEntry ze;
-        byte[] buf = new byte[4096];
+        ZipEntry ze; byte[] buf = new byte[4096];
         while ((ze = zis.getNextEntry()) != null) {
             File out = new File(dest, ze.getName());
             if (ze.isDirectory()) out.mkdirs();
             else {
                 out.getParentFile().mkdirs();
                 FileOutputStream fos = new FileOutputStream(out);
-                int n;
-                while ((n = zis.read(buf)) > 0) fos.write(buf, 0, n);
+                int n; while ((n = zis.read(buf)) > 0) fos.write(buf, 0, n);
                 fos.close();
             }
             zis.closeEntry();

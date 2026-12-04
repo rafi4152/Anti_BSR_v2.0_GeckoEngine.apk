@@ -1,6 +1,5 @@
 let port = null;
 let activeProxy = null;
-let redirectBlock = true;
 let sniffedVideos = [];
 
 function connectNative() {
@@ -12,21 +11,30 @@ function connectNative() {
 
         if (msg.cmd === "SET_CONFIG") {
           activeProxy = parseProxyString(msg.proxy || "");
-          redirectBlock = msg.redirectBlock !== false;
           if (msg.geminiKey !== undefined) {
-            await browser.storage.local.set({
-              geminiKey: msg.geminiKey || "",
-              profileMeta: msg.profileMeta || {}
-            });
+            await browser.storage.local.set({ geminiKey: msg.geminiKey || "" });
           }
           sendNative({ type: "CONFIG_OK" });
         }
 
         if (msg.cmd === "EXPORT_COOKIES") {
-          const allX = await browser.cookies.getAll({ domain: "x.com" });
-          const allTw = await browser.cookies.getAll({ domain: "twitter.com" });
           const map = new Map();
-          [...allTw, ...allX].forEach(c => map.set(c.name + "|" + c.domain, c));
+          const stores = await browser.cookies.getAllCookieStores().catch(() => [{ id: "firefox-default" }]);
+          for (const st of stores) {
+            const c1 = await browser.cookies.getAll({ domain: "x.com", storeId: st.id }).catch(() => []);
+            const c2 = await browser.cookies.getAll({ domain: "twitter.com", storeId: st.id }).catch(() => []);
+            for (const c of [...c2, ...c1]) {
+              map.set(c.name + "|" + c.domain + "|" + (c.storeId || ""), c);
+            }
+          }
+          if (map.size === 0) {
+            const all = await browser.cookies.getAll({}).catch(() => []);
+            for (const c of all) {
+              if (c.domain && (c.domain.includes("x.com") || c.domain.includes("twitter.com"))) {
+                map.set(c.name + "|" + c.domain, c);
+              }
+            }
+          }
           const list = Array.from(map.values());
           const headerStr = list.map(c => c.name + "=" + c.value).join("; ");
           const jsonList = list.map(c => ({
@@ -55,21 +63,30 @@ function connectNative() {
 
         if (msg.cmd === "IMPORT_COOKIES") {
           const raw = (msg.data || "").trim();
+          const tabs = await browser.tabs.query({ active: true }).catch(() => []);
+          const targetStore = (tabs[0] && tabs[0].cookieStoreId) ? tabs[0].cookieStoreId : undefined;
           let imported = 0;
+
+          const setOne = async (name, value, domain, path, httpOnly) => {
+            const dom = (domain || ".x.com").replace(/^\./, "");
+            const obj = {
+              url: "https://" + dom + (path || "/"),
+              name: name,
+              value: String(value),
+              domain: domain || ".x.com",
+              path: path || "/",
+              secure: true,
+              httpOnly: !!httpOnly
+            };
+            if (targetStore) obj.storeId = targetStore;
+            await browser.cookies.set(obj).catch(() => {});
+          };
+
           if (raw.startsWith("[")) {
             const arr = JSON.parse(raw);
             for (const c of arr) {
               if (!c.name || c.value === undefined) continue;
-              const dom = (c.domain || ".x.com").replace(/^\./, "");
-              await browser.cookies.set({
-                url: "https://" + dom + (c.path || "/"),
-                name: c.name,
-                value: String(c.value),
-                domain: c.domain || ".x.com",
-                path: c.path || "/",
-                secure: true,
-                httpOnly: !!c.httpOnly
-              }).catch(() => {});
+              await setOne(c.name, c.value, c.domain || ".x.com", c.path || "/", c.httpOnly);
               imported++;
             }
           } else {
@@ -79,15 +96,7 @@ function connectNative() {
               if (eq > 0) {
                 const k = p.substring(0, eq).trim();
                 const v = p.substring(eq + 1).trim();
-                await browser.cookies.set({
-                  url: "https://x.com/",
-                  name: k,
-                  value: v,
-                  domain: ".x.com",
-                  path: "/",
-                  secure: true,
-                  httpOnly: k === "auth_token"
-                }).catch(() => {});
+                await setOne(k, v, ".x.com", "/", k === "auth_token");
                 imported++;
               }
             }
@@ -101,19 +110,17 @@ function connectNative() {
             await browser.tabs.executeScript(tabs[0].id, { code: msg.code }).catch(() => {});
           }
         }
-
-        if (msg.cmd === "GET_VIDEOS") {
-          sendNative({ type: "VIDEO_LIST", videos: sniffedVideos.slice(0, 15) });
-        }
       } catch (e) {
         sendNative({ type: "EXT_ERROR", error: String(e) });
       }
     });
     port.onDisconnect.addListener(() => {
       port = null;
-      setTimeout(connectNative, 2000);
+      setTimeout(connectNative, 1500);
     });
-  } catch (e) {}
+  } catch (e) {
+    setTimeout(connectNative, 1500);
+  }
 }
 
 function sendNative(obj) {
@@ -129,7 +136,6 @@ function parseProxyString(str) {
   else if (clean.startsWith("socks4://")) { type = "socks4"; clean = clean.slice(9); }
   else if (clean.startsWith("http://")) { type = "http"; clean = clean.slice(7); }
   else if (clean.startsWith("https://")) { type = "https"; clean = clean.slice(8); }
-
   const parts = clean.split(":");
   if (parts.length >= 2) {
     return {
@@ -144,25 +150,21 @@ function parseProxyString(str) {
   return null;
 }
 
-// Native per-profile proxy routing (HTTP + SOCKS5 with auth!)
 browser.proxy.onRequest.addListener(() => {
   return activeProxy ? activeProxy : { type: "direct" };
 }, { urls: ["<all_urls>"] });
 
-// Native Video Stream Sniffer (.mp4 / .m3u8 / video.twimg.com)
 browser.webRequest.onBeforeRequest.addListener((details) => {
   const u = details.url || "";
   if (/\.(mp4|m3u8)(\?|$)/i.test(u) || u.includes("video.twimg.com")) {
     if (!sniffedVideos.includes(u)) {
       sniffedVideos.unshift(u);
-      if (sniffedVideos.length > 25) sniffedVideos.pop();
-      sendNative({ type: "VIDEO_FOUND", url: u });
+      if (sniffedVideos.length > 20) sniffedVideos.pop();
     }
   }
   return {};
 }, { urls: ["<all_urls>"] });
 
-// Receive messages from content.js (X user detect, creds capture, bug snapshot)
 browser.runtime.onMessage.addListener((msg) => {
   if (!msg) return;
   if (msg.type === "USER_DETECTED" || msg.type === "CREDS_CAPTURED" || msg.type === "BUG_SNAPSHOT") {
