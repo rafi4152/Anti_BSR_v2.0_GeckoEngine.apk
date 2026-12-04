@@ -1,6 +1,5 @@
 package com.rafi.antibsr2;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -22,17 +21,14 @@ public class IdentityGenerator {
         Random r = new Random();
         try {
             HttpURLConnection c = (HttpURLConnection) new URL("https://randomuser.me/api/?nat=us,gb,ca,au").openConnection();
-            c.setConnectTimeout(4500);
-            c.setReadTimeout(4500);
+            c.setConnectTimeout(4500); c.setReadTimeout(4500);
             c.setRequestProperty("User-Agent", "Mozilla/5.0");
             if (c.getResponseCode() == 200) {
                 BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
-                StringBuilder sb = new StringBuilder();
-                String line;
+                StringBuilder sb = new StringBuilder(); String line;
                 while ((line = br.readLine()) != null) sb.append(line);
                 br.close();
-                JSONObject root = new JSONObject(sb.toString());
-                JSONObject u = root.getJSONArray("results").getJSONObject(0);
+                JSONObject u = new JSONObject(sb.toString()).getJSONArray("results").getJSONObject(0);
                 String fn = u.getJSONObject("name").getString("first");
                 String ln = u.getJSONObject("name").getString("last");
                 String rawDob = u.getJSONObject("dob").getString("date").substring(0, 10);
@@ -51,9 +47,7 @@ public class IdentityGenerator {
             String fn = FIRST[r.nextInt(FIRST.length)];
             String ln = LAST[r.nextInt(LAST.length)];
             String uname = (fn + ln + (100 + r.nextInt(899))).toLowerCase();
-            int yr = 1990 + r.nextInt(13);
-            int mn = r.nextInt(12);
-            int dy = 1 + r.nextInt(28);
+            int yr = 1990 + r.nextInt(13), mn = r.nextInt(12), dy = 1 + r.nextInt(28);
             res.put("name", fn + " " + ln);
             res.put("x_user", uname);
             res.put("x_email", uname + "@duck.com");
@@ -77,8 +71,7 @@ public class IdentityGenerator {
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL(ep).openConnection();
                 c.setRequestProperty("User-Agent", "Mozilla/5.0");
-                c.setConnectTimeout(4500);
-                c.setReadTimeout(4500);
+                c.setConnectTimeout(4500); c.setReadTimeout(4500);
                 int code = c.getResponseCode();
                 if (code == 200) return "LIVE";
                 if (code == 404 || code == 403) return "SUSPENDED";
@@ -87,37 +80,43 @@ public class IdentityGenerator {
         return "CHECK";
     }
 
-    public static String testProxyOrDirect(String proxyStr) {
+    public static JSONObject fetchIpDetails(String proxyStr) {
+        JSONObject out = new JSONObject();
         long t0 = System.currentTimeMillis();
         try {
             HttpURLConnection c;
             String s = proxyStr == null ? "" : proxyStr.trim();
             if (s.isEmpty()) {
-                c = (HttpURLConnection) new URL("http://ip-api.com/json/?fields=status,country,query,isp").openConnection();
+                c = (HttpURLConnection) new URL("http://ip-api.com/json/?fields=status,country,city,query,isp").openConnection();
             } else {
                 Proxy.Type pt = s.startsWith("socks") ? Proxy.Type.SOCKS : Proxy.Type.HTTP;
                 String clean = s.replaceFirst("^(socks5|socks4|https|http)://", "");
                 if (clean.contains("@")) clean = clean.substring(clean.indexOf("@") + 1);
                 String[] parts = clean.split(":");
                 Proxy proxy = new Proxy(pt, new InetSocketAddress(parts[0], Integer.parseInt(parts[1])));
-                c = (HttpURLConnection) new URL("http://ip-api.com/json/?fields=status,country,query,isp").openConnection(proxy);
+                c = (HttpURLConnection) new URL("http://ip-api.com/json/?fields=status,country,city,query,isp").openConnection(proxy);
             }
-            c.setConnectTimeout(6000);
-            c.setReadTimeout(6000);
+            c.setConnectTimeout(6000); c.setReadTimeout(6000);
             int code = c.getResponseCode();
             long ms = System.currentTimeMillis() - t0;
             if (code == 200) {
                 BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
-                StringBuilder sb = new StringBuilder();
-                String l;
+                StringBuilder sb = new StringBuilder(); String l;
                 while ((l = br.readLine()) != null) sb.append(l);
                 br.close();
                 JSONObject j = new JSONObject(sb.toString());
-                return "🟢 LIVE (" + ms + "ms)\nIP: " + j.optString("query") + "\nCountry: " + j.optString("country") + "\nISP: " + j.optString("isp");
+                out.put("ok", true);
+                out.put("ms", ms);
+                out.put("ip", j.optString("query"));
+                out.put("country", j.optString("country"));
+                out.put("city", j.optString("city"));
+                out.put("isp", j.optString("isp"));
+                return out;
             }
-            return "🔴 HTTP " + code + " (" + ms + "ms)";
+            out.put("ok", false); out.put("err", "HTTP " + code);
         } catch (Exception e) {
-            return "🔴 Failed: " + e.getMessage();
+            try { out.put("ok", false); out.put("err", e.getMessage()); } catch (Exception ignored) {}
         }
+        return out;
     }
 }

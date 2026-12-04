@@ -25,8 +25,8 @@ import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
-import android.view.WindowInsets;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -52,6 +52,7 @@ public class MainActivity extends Activity {
 
     private SharedPreferences sp;
     private LinearLayout rootLayout, contentContainer, bottomBar, bulkBar;
+    private ScrollView mainScroll;
     private JSONArray profiles = new JSONArray();
     private JSONArray proxies = new JSONArray();
     private JSONArray bookmarklets = new JSONArray();
@@ -62,15 +63,20 @@ public class MainActivity extends Activity {
     private String currentFolder = "All Profiles";
     private String searchQ = "";
     private boolean selectMode = false;
-    private int activeTab = 0;
+    private int activeTab = 0; // 0=Profiles, 1=Proxies, 2=Settings, 3=Tools
     private Handler handler = new Handler(Looper.getMainLooper());
     private static final int REQ_RESTORE_ZIP = 401;
 
-    private int themeIdx = 0;
+    // Pull-to-refresh touch tracking
+    private float pullStartY = 0f;
+    private boolean pulling = false;
+
+    // UI Customization state
+    private int themeIdx = 0; // 0=Hacker, 1=OLED, 2=Midnight, 3=Cyber, 4=Emerald, 5=Light
     private String customAccent = "#00E676";
-    private int cardDensity = 1;
-    private int cardRadius = 15;
-    private float fontScale = 1.05f;
+    private int cardDensity = 1; // 0=Compact, 1=Standard, 2=Detailed
+    private int cardRadius = 16;
+    private float fontScale = 1.0f;
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
     private float spf(float base) { return base * fontScale; }
@@ -79,24 +85,46 @@ public class MainActivity extends Activity {
         if (themeIdx == 1) return "#000000";
         if (themeIdx == 2) return "#07101F";
         if (themeIdx == 3) return "#12091F";
-        if (themeIdx == 4) return "#F1F5F9";
-        return "#0B0F17";
+        if (themeIdx == 4) return "#061714";
+        if (themeIdx == 5) return "#EEF2F6";
+        return "#070B14";
     }
     private String bgCard() {
-        if (themeIdx == 1) return "#0C0C0C";
+        if (themeIdx == 1) return "#0E0E0E";
         if (themeIdx == 2) return "#0F1D36";
         if (themeIdx == 3) return "#1B102E";
-        if (themeIdx == 4) return "#FFFFFF";
-        return "#121926";
+        if (themeIdx == 4) return "#0C2621";
+        if (themeIdx == 5) return "#FFFFFF";
+        return "#101827";
+    }
+    private String bgCardTop() {
+        if (themeIdx == 5) return "#F8FAFC";
+        if (themeIdx == 1) return "#171717";
+        return "#162238";
     }
     private String borderCard() {
-        if (themeIdx == 4) return "#CBD5E1";
-        if (themeIdx == 3) return "#3B1F63";
-        return "#243247";
+        if (themeIdx == 5) return "#CBD5E1";
+        if (themeIdx == 3) return "#4C1D95";
+        if (themeIdx == 4) return "#115E59";
+        return "#23324A";
     }
-    private String txtPrimary() { return themeIdx == 4 ? "#0F172A" : "#F8FAFC"; }
-    private String txtSub() { return themeIdx == 4 ? "#475569" : "#94A3B8"; }
+    private String txtPrimary() { return themeIdx == 5 ? "#0F172A" : "#F8FAFC"; }
+    private String txtSub() { return themeIdx == 5 ? "#475569" : "#94A3B8"; }
     private String accent() { return customAccent; }
+
+    // 3D-Style Elevated Gradient Card + Ripple Touch Feedback
+    private Drawable card3DBox(String strokeHex, int rad) {
+        GradientDrawable g = new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            new int[]{ Color.parseColor(bgCardTop()), Color.parseColor(bgCard()) }
+        );
+        g.setCornerRadius(dp(rad));
+        if (strokeHex != null) g.setStroke(dp(1), Color.parseColor(strokeHex));
+        if (Build.VERSION.SDK_INT >= 21) {
+            return new RippleDrawable(ColorStateList.valueOf(Color.parseColor("#33FFFFFF")), g, null);
+        }
+        return g;
+    }
 
     private Drawable rippleBox(String fill, String stroke, int rad) {
         GradientDrawable g = new GradientDrawable();
@@ -109,16 +137,27 @@ public class MainActivity extends Activity {
         return g;
     }
 
+    private void copyClip(String label, String val) {
+        if (val == null || val.trim().isEmpty()) {
+            Toast.makeText(this, label + " খালি আছে!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText(label, val));
+        Toast.makeText(this, "📋 " + label + " কপি হয়েছে ✅", Toast.LENGTH_SHORT).show();
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         installGlobalCrashGuard();
-        setTaskDescription(new ActivityManager.TaskDescription("Anti BSR v2.0"));
+        setTaskDescription(new ActivityManager.TaskDescription("Anti BSR v2.0 Pro"));
         sp = getSharedPreferences("ABSR_V2", MODE_PRIVATE);
         loadUiPrefs();
         loadFolders();
         buildRootShell();
         askEssentialPerms();
+        // Ensure workspace folder + hotpatch.js template exist cleanly
+        AppPaths.getHotPatchFile(this);
     }
 
     private void installGlobalCrashGuard() {
@@ -133,8 +172,8 @@ public class MainActivity extends Activity {
         themeIdx = sp.getInt("ui_theme", 0);
         customAccent = sp.getString("ui_accent", "#00E676");
         cardDensity = sp.getInt("ui_density", 1);
-        cardRadius = sp.getInt("ui_radius", 15);
-        fontScale = sp.getFloat("ui_font", 1.05f);
+        cardRadius = sp.getInt("ui_radius", 16);
+        fontScale = sp.getFloat("ui_font", 1.0f);
     }
 
     @Override
@@ -168,6 +207,20 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void requestAllFilesPermission() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                Intent i = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                i.setData(Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+            } catch (Exception e) {
+                startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+            }
+        } else {
+            Toast.makeText(this, "Storage permission already active ✅", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void loadFolders() {
         folders.clear();
         try {
@@ -192,19 +245,18 @@ public class MainActivity extends Activity {
         rootLayout.setFitsSystemWindows(true);
         if (Build.VERSION.SDK_INT >= 20) {
             rootLayout.setOnApplyWindowInsetsListener((v, insets) -> {
-                int top = insets.getSystemWindowInsetTop();
-                int bot = insets.getSystemWindowInsetBottom();
-                v.setPadding(0, top, 0, bot);
+                v.setPadding(0, insets.getSystemWindowInsetTop(), 0, insets.getSystemWindowInsetBottom());
                 return insets;
             });
         }
 
-        // Top Bar (Zero Status Bar Overlap!)
+        // Top Elevated Pro App Bar
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setBackgroundColor(Color.parseColor(bgCard()));
-        topBar.setPadding(dp(14), dp(12), dp(14), dp(12));
+        topBar.setPadding(dp(12), dp(11), dp(12), dp(11));
+        if (Build.VERSION.SDK_INT >= 21) topBar.setElevation(dp(6));
 
         TextView badge = new TextView(this);
         badge.setText("🦊");
@@ -216,38 +268,50 @@ public class MainActivity extends Activity {
         badge.setLayoutParams(blp);
 
         TextView title = new TextView(this);
-        title.setText("ANTI BSR v2.0\nPRO GECKO ENGINE");
+        title.setText("ANTI BSR v2.0\nGECKO PRO ENGINE");
         title.setTextColor(Color.parseColor(accent()));
-        title.setTextSize(spf(13f));
+        title.setTextSize(spf(12.5f));
         title.setTypeface(null, Typeface.BOLD);
         title.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
+        // Running Sessions Indicator Pill
+        Button bRun = new Button(this);
+        bRun.setTag("RUN_PILL");
+        int runCnt = SessionManager.getRunningCount();
+        bRun.setText("🟢 " + runCnt + " ON");
+        bRun.setTextColor(runCnt > 0 ? Color.BLACK : Color.parseColor(txtSub()));
+        bRun.setTextSize(10.5f); bRun.setAllCaps(false); bRun.setTypeface(null, Typeface.BOLD);
+        bRun.setMinHeight(0); bRun.setMinimumHeight(0);
+        bRun.setPadding(dp(9), dp(7), dp(9), dp(7));
+        bRun.setBackground(rippleBox(runCnt > 0 ? "#00E676" : bgMain(), runCnt > 0 ? null : borderCard(), 16));
+        bRun.setOnClickListener(v -> showRunningManagerDialog());
+
         Button bSel = new Button(this);
-        bSel.setText(selectMode ? "✕ Exit" : "☑️ Select");
+        bSel.setText(selectMode ? "✕ Exit" : "☑️ Sel");
         bSel.setTextColor(selectMode ? Color.WHITE : Color.parseColor(accent()));
-        bSel.setTextSize(11.5f); bSel.setAllCaps(false); bSel.setTypeface(null, Typeface.BOLD);
+        bSel.setTextSize(11f); bSel.setAllCaps(false); bSel.setTypeface(null, Typeface.BOLD);
         bSel.setMinHeight(0); bSel.setMinimumHeight(0);
-        bSel.setPadding(dp(12), dp(8), dp(12), dp(8));
+        bSel.setPadding(dp(10), dp(7), dp(10), dp(7));
         bSel.setBackground(rippleBox(selectMode ? "#E11D48" : bgMain(), selectMode ? null : accent(), 16));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        slp.setMargins(dp(6), 0, 0, 0); bSel.setLayoutParams(slp);
         bSel.setOnClickListener(v -> {
             selectMode = !selectMode;
             if (!selectMode) selectedIds.clear();
-            buildRootShell();
-            renderActiveTab();
+            buildRootShell(); renderActiveTab();
         });
 
         Button bUi = new Button(this);
         bUi.setText("🎨");
-        bUi.setTextSize(16);
+        bUi.setTextSize(15);
         bUi.setMinHeight(0); bUi.setMinimumHeight(0);
-        bUi.setPadding(dp(10), dp(7), dp(10), dp(7));
+        bUi.setPadding(dp(9), dp(6), dp(9), dp(6));
         bUi.setBackground(rippleBox(bgMain(), borderCard(), 16));
         LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        ulp.setMargins(dp(7), 0, 0, 0);
-        bUi.setLayoutParams(ulp);
+        ulp.setMargins(dp(6), 0, 0, 0); bUi.setLayoutParams(ulp);
         bUi.setOnClickListener(v -> showUiCustomizerDialog());
 
-        topBar.addView(badge); topBar.addView(title); topBar.addView(bSel); topBar.addView(bUi);
+        topBar.addView(badge); topBar.addView(title); topBar.addView(bRun); topBar.addView(bSel); topBar.addView(bUi);
 
         bulkBar = new LinearLayout(this);
         bulkBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -271,19 +335,36 @@ public class MainActivity extends Activity {
         bEditBulk.setTag("BULK_BTN");
         bulkBar.addView(bAll); bulkBar.addView(bNone); bulkBar.addView(bEditBulk);
 
-        ScrollView sv = new ScrollView(this);
-        sv.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        // Pull-to-Refresh enabled ScrollView
+        mainScroll = new ScrollView(this);
+        mainScroll.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        mainScroll.setOnTouchListener((v, ev) -> {
+            if (ev.getAction() == MotionEvent.ACTION_DOWN) {
+                if (mainScroll.getScrollY() == 0) { pullStartY = ev.getY(); pulling = true; }
+                else pulling = false;
+            } else if (ev.getAction() == MotionEvent.ACTION_UP && pulling) {
+                pulling = false;
+                if (ev.getY() - pullStartY > dp(85) && mainScroll.getScrollY() == 0) {
+                    profiles = ProfileStore.loadProfiles(this);
+                    renderActiveTab();
+                    Toast.makeText(this, "↻ রিফ্রেশ হয়েছে! (X Live চেক করতে Tools → 4-API Check দাও)", Toast.LENGTH_SHORT).show();
+                }
+            }
+            return false;
+        });
+
         contentContainer = new LinearLayout(this);
         contentContainer.setOrientation(LinearLayout.VERTICAL);
-        contentContainer.setPadding(dp(12), dp(10), dp(12), dp(20));
-        sv.addView(contentContainer);
+        contentContainer.setPadding(dp(12), dp(10), dp(12), dp(22));
+        mainScroll.addView(contentContainer);
 
-        // Clean Styled Bottom Navigation Bar (Zero System Nav Overlap!)
+        // Bottom Navigation Bar
         bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.HORIZONTAL);
         bottomBar.setGravity(Gravity.CENTER_VERTICAL);
         bottomBar.setBackgroundColor(Color.parseColor(bgCard()));
         bottomBar.setPadding(dp(8), dp(8), dp(8), dp(10));
+        if (Build.VERSION.SDK_INT >= 21) bottomBar.setElevation(dp(8));
 
         bottomBar.addView(navItem("📚\nProfiles", 0));
         bottomBar.addView(navItem("🌐\nProxies", 1));
@@ -294,6 +375,7 @@ public class MainActivity extends Activity {
         fabPlus.setTextSize(24); fabPlus.setTypeface(null, Typeface.BOLD);
         fabPlus.setMinHeight(0); fabPlus.setMinimumHeight(0);
         fabPlus.setBackground(rippleBox(accent(), null, 26));
+        if (Build.VERSION.SDK_INT >= 21) fabPlus.setElevation(dp(6));
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(dp(52), dp(52));
         flp.setMargins(dp(6), 0, dp(6), 0);
         fabPlus.setLayoutParams(flp);
@@ -305,15 +387,15 @@ public class MainActivity extends Activity {
 
         rootLayout.addView(topBar);
         rootLayout.addView(bulkBar);
-        rootLayout.addView(sv);
+        rootLayout.addView(mainScroll);
         rootLayout.addView(bottomBar);
         setContentView(rootLayout);
     }
 
     private Button miniBtn(String txt, String bg, View.OnClickListener click) {
         Button b = new Button(this);
-        b.setText(txt); b.setTextColor(Color.WHITE); b.setTextSize(11.5f); b.setAllCaps(false); b.setTypeface(null, Typeface.BOLD);
-        b.setMinHeight(0); b.setMinimumHeight(0); b.setPadding(dp(12), dp(7), dp(12), dp(7));
+        b.setText(txt); b.setTextColor(Color.WHITE); b.setTextSize(11f); b.setAllCaps(false); b.setTypeface(null, Typeface.BOLD);
+        b.setMinHeight(0); b.setMinimumHeight(0); b.setPadding(dp(11), dp(7), dp(11), dp(7));
         b.setBackground(rippleBox(bg, null, 10));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, 0, dp(6), 0); b.setLayoutParams(lp);
@@ -344,6 +426,13 @@ public class MainActivity extends Activity {
         if (isFinishing() || isDestroyed()) return;
         Button bb = bulkBar.findViewWithTag("BULK_BTN");
         if (bb != null) bb.setText("⚡ Bulk Edit (" + selectedIds.size() + ")");
+        Button rp = rootLayout.findViewWithTag("RUN_PILL");
+        if (rp != null) {
+            int runCnt = SessionManager.getRunningCount();
+            rp.setText("🟢 " + runCnt + " ON");
+            rp.setTextColor(runCnt > 0 ? Color.BLACK : Color.parseColor(txtSub()));
+            rp.setBackground(rippleBox(runCnt > 0 ? "#00E676" : bgMain(), runCnt > 0 ? null : borderCard(), 16));
+        }
         contentContainer.removeAllViews();
         if (activeTab == 0) renderProfilesTab();
         else if (activeTab == 1) renderProxiesTab();
@@ -352,58 +441,79 @@ public class MainActivity extends Activity {
     }
 
     private void renderProfilesTab() {
+        // Storage All-Files Access banner if not granted on Android 11+
+        if (!AppPaths.hasAllFilesAccess()) {
+            LinearLayout permBox = new LinearLayout(this);
+            permBox.setOrientation(LinearLayout.HORIZONTAL);
+            permBox.setGravity(Gravity.CENTER_VERTICAL);
+            permBox.setBackground(rippleBox("#2D161E", "#F43F5E", 12));
+            permBox.setPadding(dp(12), dp(10), dp(12), dp(10));
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            plp.setMargins(0, 0, 0, dp(9)); permBox.setLayoutParams(plp);
+            TextView tv = new TextView(this);
+            tv.setText("📂 তোমার ফোল্ডারে (🟢My-Anti-Browser🟢) hotpatch.js ও ব্যাকআপ সেভ করতে ট্যাপ করে All Files Access দাও!");
+            tv.setTextColor(Color.parseColor("#FDA4AF")); tv.setTextSize(11.5f); tv.setTypeface(null, Typeface.BOLD);
+            permBox.addView(tv);
+            permBox.setOnClickListener(v -> requestAllFilesPermission());
+            contentContainer.addView(permBox);
+        }
+
+        // Protection + 5-Account Backup Guard Banner
         int unsynced = ProfileStore.getUnsyncedExits(this);
         int limit = ProfileStore.getBackupGuardLimit(this);
         LinearLayout prot = new LinearLayout(this);
         prot.setOrientation(LinearLayout.HORIZONTAL);
         prot.setGravity(Gravity.CENTER_VERTICAL);
-        prot.setBackground(rippleBox(bgCard(), unsynced >= limit ? "#F43F5E" : borderCard(), cardRadius));
-        prot.setPadding(dp(12), dp(11), dp(12), dp(11));
+        prot.setBackground(card3DBox(unsynced >= limit ? "#F43F5E" : accent(), cardRadius));
+        if (Build.VERSION.SDK_INT >= 21) prot.setElevation(dp(4));
+        prot.setPadding(dp(12), dp(10), dp(12), dp(10));
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        plp.setMargins(0, 0, 0, dp(10));
-        prot.setLayoutParams(plp);
+        plp.setMargins(0, 0, 0, dp(10)); prot.setLayoutParams(plp);
 
         TextView pTxt = new TextView(this);
-        pTxt.setText("🛡️ GeckoView 134 Native • 0-Masking Engine\n💾 Unsynced Exits: " + unsynced + "/" + limit + (unsynced >= limit ? " (ব্যাকআপ ওয়ার্নিং রেডি!)" : " (Safe)"));
-        pTxt.setTextColor(Color.parseColor(unsynced >= limit ? "#F43F5E" : txtPrimary()));
-        pTxt.setTextSize(spf(12f));
+        pTxt.setText("🛡️ GeckoView 134 • 0-Masking • Running: " + SessionManager.getRunningCount() +
+            "\n💾 Unsynced Exits: " + unsynced + "/" + limit + (unsynced >= limit ? " (ব্যাকআপ ওয়ার্নিং!)" : " • ↓ Pull to Refresh"));
+        pTxt.setTextColor(Color.parseColor(unsynced >= limit ? "#FB7185" : txtPrimary()));
+        pTxt.setTextSize(spf(11.5f));
         pTxt.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         prot.addView(pTxt);
         prot.setOnClickListener(v -> showBackupChoiceDialog(null));
         contentContainer.addView(prot);
 
-        int liveCnt = 0, ckCnt = 0;
+        // 4 Real Stats
+        int liveCnt = 0, deadCnt = 0, ckCnt = 0;
         for (int i = 0; i < profiles.length(); i++) {
             JSONObject o = profiles.optJSONObject(i);
             if (o != null) {
-                if ("LIVE".equals(o.optString("x_status"))) liveCnt++;
-                if (o.optString("cookies_header").contains("auth_token")) ckCnt++;
+                String st = o.optString("x_status");
+                if ("LIVE".equals(st)) liveCnt++;
+                else if ("SUSPENDED".equals(st)) deadCnt++;
+                if (o.optString("cookies_header").contains("auth_token") || !o.optString("auth_token").isEmpty()) ckCnt++;
             }
         }
         LinearLayout statsRow = new LinearLayout(this);
         statsRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        slp.setMargins(0, 0, 0, dp(10));
-        statsRow.setLayoutParams(slp);
-        statsRow.addView(statCard(String.valueOf(profiles.length()), "Profiles", accent()));
+        slp.setMargins(0, 0, 0, dp(10)); statsRow.setLayoutParams(slp);
+        statsRow.addView(statCard(String.valueOf(profiles.length()), "Total", accent()));
         statsRow.addView(statCard(String.valueOf(liveCnt), "X Live", "#10B981"));
-        statsRow.addView(statCard(String.valueOf(ckCnt), "Cookies", "#F59E0B"));
-        statsRow.addView(statCard(String.valueOf(proxies.length()), "Proxies", "#38BDF8"));
+        statsRow.addView(statCard(String.valueOf(deadCnt), "Dead", "#F43F5E"));
+        statsRow.addView(statCard(String.valueOf(ckCnt), "Tokens", "#F59E0B"));
         contentContainer.addView(statsRow);
 
+        // Search + Lightning Power Button
         LinearLayout sRow = new LinearLayout(this);
         sRow.setOrientation(LinearLayout.HORIZONTAL);
         sRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams srlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        srlp.setMargins(0, 0, 0, dp(9));
-        sRow.setLayoutParams(srlp);
+        srlp.setMargins(0, 0, 0, dp(9)); sRow.setLayoutParams(srlp);
 
         EditText etS = new EditText(this);
         etS.setHint("Search name, @user, tag, proxy, note...");
         etS.setText(searchQ);
         etS.setTextColor(Color.parseColor(txtPrimary()));
         etS.setHintTextColor(Color.parseColor(txtSub()));
-        etS.setTextSize(spf(13f)); etS.setSingleLine(true);
+        etS.setTextSize(spf(12.5f)); etS.setSingleLine(true);
         etS.setBackground(rippleBox(bgCard(), borderCard(), 12));
         etS.setPadding(dp(12), dp(10), dp(12), dp(10));
         etS.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -418,15 +528,15 @@ public class MainActivity extends Activity {
         bBolt.setTextColor(Color.parseColor(accent()));
         bBolt.setTextSize(17);
         bBolt.setMinHeight(0); bBolt.setMinimumHeight(0);
-        bBolt.setBackground(rippleBox(bgCard(), borderCard(), 12));
+        bBolt.setBackground(rippleBox(bgCard(), accent(), 12));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(44), dp(42));
-        blp.setMargins(dp(7), 0, 0, 0);
-        bBolt.setLayoutParams(blp);
+        blp.setMargins(dp(7), 0, 0, 0); bBolt.setLayoutParams(blp);
         bBolt.setOnClickListener(v -> showQuickPowerMenu());
 
         sRow.addView(etS); sRow.addView(bBolt);
         contentContainer.addView(sRow);
 
+        // Folders Strip
         HorizontalScrollView fScr = new HorizontalScrollView(this);
         fScr.setHorizontalScrollBarEnabled(false);
         LinearLayout fStrip = new LinearLayout(this);
@@ -467,10 +577,7 @@ public class MainActivity extends Activity {
         if (host == null) return;
         host.removeAllViews();
 
-        boolean showProxy = sp.getBoolean("show_proxy", true);
-        boolean showCk = sp.getBoolean("show_ck", true);
-        boolean showNote = sp.getBoolean("show_note", true);
-        int padV = cardDensity == 0 ? 8 : (cardDensity == 2 ? 15 : 12);
+        int padV = cardDensity == 0 ? 8 : (cardDensity == 2 ? 14 : 11);
 
         for (int i = 0; i < profiles.length(); i++) {
             final int idx = i;
@@ -480,26 +587,35 @@ public class MainActivity extends Activity {
             String f = p.optString("folder", "Twitter All Account");
             if (!"All Profiles".equals(currentFolder) && !currentFolder.equals(f)) continue;
 
-            String name = p.optString("name", "Profile " + (i + 1));
-            String u = p.optString("x_user", "");
-            String tag = p.optString("tag", "");
-            String note = p.optString("note", "");
-            String px = p.optString("proxy", "");
+            final String name = p.optString("name", "Profile " + (i + 1));
+            final String u = p.optString("x_user", "");
+            final String tag = p.optString("tag", "");
+            final String note = p.optString("note", "");
+            final String px = p.optString("proxy", "");
+            final String tok = p.optString("auth_token", ProfileStore.extractAuthTokenFromHeader(p.optString("cookies_header")));
             if (!searchQ.isEmpty() && !name.toLowerCase().contains(searchQ) && !u.toLowerCase().contains(searchQ)
                 && !note.toLowerCase().contains(searchQ) && !tag.toLowerCase().contains(searchQ) && !px.toLowerCase().contains(searchQ)) continue;
 
+            boolean running = SessionManager.isRunning(pid);
+            SessionManager.ActiveProfileSession runSes = SessionManager.getRunning(pid);
             String st = p.optString("x_status", "NEW");
-            String dotColor = "LIVE".equals(st) ? "#10B981" : ("SUSPENDED".equals(st) ? "#EF4444" : "#38BDF8");
+            String statusColor = "LIVE".equals(st) ? "#10B981" : ("SUSPENDED".equals(st) ? "#EF4444" : "#38BDF8");
             boolean isSel = selectedIds.contains(pid);
 
+            // Outer Vertical 3D Elevated Card
             LinearLayout card = new LinearLayout(this);
-            card.setOrientation(LinearLayout.HORIZONTAL);
-            card.setGravity(Gravity.CENTER_VERTICAL);
-            card.setBackground(rippleBox(bgCard(), isSel ? accent() : borderCard(), cardRadius));
-            card.setPadding(dp(12), dp(padV), dp(10), dp(padV));
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(card3DBox(isSel ? accent() : (running ? "#00E676" : borderCard()), cardRadius));
+            if (Build.VERSION.SDK_INT >= 21) card.setElevation(dp(running ? 8 : 4));
+            card.setPadding(dp(11), dp(padV), dp(10), dp(padV));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            clp.setMargins(0, 0, 0, dp(9));
+            clp.setMargins(0, 0, 0, dp(10));
             card.setLayoutParams(clp);
+
+            // TOP ROW: Icon/Checkbox + Main Info + GoLogin Launch/Open+Stop Controls
+            LinearLayout topRow = new LinearLayout(this);
+            topRow.setOrientation(LinearLayout.HORIZONTAL);
+            topRow.setGravity(Gravity.CENTER_VERTICAL);
 
             if (selectMode) {
                 CheckBox cb = new CheckBox(this);
@@ -508,83 +624,173 @@ public class MainActivity extends Activity {
                     if (ch) selectedIds.add(pid); else selectedIds.remove(pid);
                     Button bb = bulkBar.findViewWithTag("BULK_BTN");
                     if (bb != null) bb.setText("⚡ Bulk Edit (" + selectedIds.size() + ")");
-                    card.setBackground(rippleBox(bgCard(), ch ? accent() : borderCard(), cardRadius));
+                    card.setBackground(card3DBox(ch ? accent() : borderCard(), cardRadius));
                 });
-                card.addView(cb);
+                topRow.addView(cb);
             } else {
                 TextView icon = new TextView(this);
-                icon.setText(p.optBoolean("pinned", false) ? "📌" : "🦊");
-                icon.setTextSize(cardDensity == 0 ? 18 : 22);
+                icon.setText(running ? "🟢" : (p.optBoolean("pinned", false) ? "📌" : "🦊"));
+                icon.setTextSize(19);
                 icon.setGravity(Gravity.CENTER);
-                icon.setBackground(rippleBox(bgMain(), dotColor, 13));
-                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(cardDensity == 0 ? 38 : 46), dp(cardDensity == 0 ? 38 : 46));
-                ilp.setMargins(0, 0, dp(11), 0);
+                icon.setBackground(rippleBox(bgMain(), statusColor, 13));
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(42), dp(42));
+                ilp.setMargins(0, 0, dp(10), 0);
                 icon.setLayoutParams(ilp);
-                card.addView(icon);
+                topRow.addView(icon);
             }
 
             LinearLayout mid = new LinearLayout(this);
             mid.setOrientation(LinearLayout.VERTICAL);
             mid.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-            String titleStr = name + (u.isEmpty() ? "" : " (@" + u + ")") + (tag.isEmpty() ? "" : " [" + tag + "]");
             TextView tvTitle = new TextView(this);
-            tvTitle.setText(titleStr);
+            tvTitle.setText(name + (tag.isEmpty() ? "" : " [" + tag + "]"));
             tvTitle.setTextColor(Color.parseColor(txtPrimary()));
-            tvTitle.setTextSize(spf(cardDensity == 0 ? 13f : 14f));
+            tvTitle.setTextSize(spf(13.5f));
             tvTitle.setTypeface(null, Typeface.BOLD);
             tvTitle.setSingleLine(true);
             mid.addView(tvTitle);
 
-            StringBuilder sub = new StringBuilder();
-            if (showProxy) sub.append("🌐 ").append(px.isEmpty() ? "Direct" : px);
-            if (showCk) sub.append(sub.length() > 0 ? " • " : "").append(p.optString("cookies_header").contains("auth_token") ? "🍪 Auth OK" : "No Cookie");
-            if (cardDensity >= 1) {
-                String fp = "native".equals(p.optString("fp_mode", "native")) ? "🟢 Native 0-Mask" : "🎭 Custom UA";
-                sub.append("\n").append(fp).append(" • ").append(st);
+            TextView tvMeta = new TextView(this);
+            if (running && runSes != null) {
+                tvMeta.setText("● RUNNING • On: " + runSes.startedAt + " • " + runSes.launchedVia);
+                tvMeta.setTextColor(Color.parseColor("#00E676"));
+            } else {
+                String stIcon = "LIVE".equals(st) ? "🟢 LIVE" : ("SUSPENDED".equals(st) ? "🔴 DEAD" : "🔵 " + st);
+                tvMeta.setText(stIcon + " • 🌐 " + (px.isEmpty() ? "Direct" : px));
+                tvMeta.setTextColor(Color.parseColor(txtSub()));
             }
-            if (cardDensity == 2 && showNote && !note.isEmpty()) {
-                sub.append("\n📝 ").append(note);
-            }
-            TextView tvSub = new TextView(this);
-            tvSub.setText(sub.toString());
-            tvSub.setTextColor(Color.parseColor(txtSub()));
-            tvSub.setTextSize(spf(11f));
-            mid.addView(tvSub);
+            tvMeta.setTextSize(spf(10.8f));
+            tvMeta.setSingleLine(true);
+            mid.addView(tvMeta);
 
-            Button bPlay = new Button(this);
-            bPlay.setText("▶");
-            bPlay.setTextColor(Color.BLACK);
-            bPlay.setTextSize(15);
-            bPlay.setMinHeight(0); bPlay.setMinimumHeight(0);
-            bPlay.setBackground(rippleBox(accent(), null, 22));
-            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(42), dp(42));
-            plp.setMargins(dp(7), 0, dp(4), 0);
-            bPlay.setLayoutParams(plp);
-            bPlay.setOnClickListener(v -> launchProfileWithBackupGuard(idx));
+            topRow.addView(mid);
+
+            // GoLogin-Style Running Buttons: WHITE [OPEN] + RED SQUARE [■] vs GREEN [▶]
+            if (running) {
+                Button bOpen = new Button(this);
+                bOpen.setText("OPEN");
+                bOpen.setTextColor(Color.parseColor("#0B0F17"));
+                bOpen.setTextSize(11); bOpen.setTypeface(null, Typeface.BOLD); bOpen.setAllCaps(false);
+                bOpen.setMinHeight(0); bOpen.setMinimumHeight(0);
+                bOpen.setPadding(dp(11), dp(9), dp(11), dp(9));
+                bOpen.setBackground(rippleBox("#FFFFFF", "#00E676", 12));
+                LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(38));
+                olp.setMargins(dp(5), 0, dp(5), 0);
+                bOpen.setLayoutParams(olp);
+                bOpen.setOnClickListener(v -> launchProfileDirect(idx));
+
+                Button bStop = new Button(this);
+                bStop.setText("■");
+                bStop.setTextColor(Color.WHITE);
+                bStop.setTextSize(15); bStop.setTypeface(null, Typeface.BOLD);
+                bStop.setMinHeight(0); bStop.setMinimumHeight(0);
+                bStop.setBackground(rippleBox("#E11D48", null, 10));
+                LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(dp(38), dp(38));
+                stlp.setMargins(0, 0, dp(4), 0);
+                bStop.setLayoutParams(stlp);
+                bStop.setOnClickListener(v -> {
+                    SessionManager.stopProfile(this, pid);
+                    renderActiveTab();
+                    Toast.makeText(this, "■ " + name + " বন্ধ করা হয়েছে", Toast.LENGTH_SHORT).show();
+                });
+                topRow.addView(bOpen);
+                topRow.addView(bStop);
+            } else {
+                Button bPlay = new Button(this);
+                bPlay.setText("▶");
+                bPlay.setTextColor(Color.BLACK);
+                bPlay.setTextSize(14);
+                bPlay.setMinHeight(0); bPlay.setMinimumHeight(0);
+                bPlay.setBackground(rippleBox(accent(), null, 20));
+                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(40), dp(40));
+                plp.setMargins(dp(6), 0, dp(4), 0);
+                bPlay.setLayoutParams(plp);
+                bPlay.setOnClickListener(v -> launchProfileWithBackupGuard(idx));
+                topRow.addView(bPlay);
+            }
 
             Button bMenu = new Button(this);
             bMenu.setText("⋮");
             bMenu.setTextColor(Color.parseColor(txtPrimary()));
-            bMenu.setTextSize(18);
+            bMenu.setTextSize(17);
             bMenu.setMinHeight(0); bMenu.setMinimumHeight(0);
             bMenu.setBackground(rippleBox(bgMain(), borderCard(), 10));
-            bMenu.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(42)));
+            bMenu.setLayoutParams(new LinearLayout.LayoutParams(dp(32), dp(38)));
             bMenu.setOnClickListener(v -> showProfileMenu(idx));
+            topRow.addView(bMenu);
+
+            card.addView(topRow);
+
+            // BOTTOM QUICK-COPY CHIPS ROW: [@user 📋] [🔑 Auth 📋] [📋 Info Popup]
+            LinearLayout chips = new LinearLayout(this);
+            chips.setOrientation(LinearLayout.HORIZONTAL);
+            chips.setPadding(0, dp(7), 0, 0);
+
+            String uLabel = u.isEmpty() ? "@No-User" : ("@" + u + " 📋");
+            chips.addView(quickChip(uLabel, u.isEmpty() ? txtSub() : "#38BDF8", v -> copyClip("Username", u)));
+
+            String tokShort = tok.isEmpty() ? "🔑 No Auth" : ("🔑 " + (tok.length() > 8 ? tok.substring(0, 8) + ".. 📋" : tok + " 📋"));
+            chips.addView(quickChip(tokShort, tok.isEmpty() ? txtSub() : "#F59E0B", v -> copyClip("auth_token", tok)));
+
+            chips.addView(quickChip("📋 Info & Vault", accent(), v -> showProfileVaultDialog(idx)));
+
+            card.addView(chips);
+
+            if (cardDensity == 2 && !note.isEmpty()) {
+                TextView tvNote = new TextView(this);
+                tvNote.setText("📝 " + note);
+                tvNote.setTextColor(Color.parseColor(txtSub()));
+                tvNote.setTextSize(10.5f);
+                tvNote.setPadding(0, dp(4), 0, 0);
+                card.addView(tvNote);
+            }
 
             card.setOnLongClickListener(v -> {
-                selectMode = true;
-                selectedIds.add(pid);
-                buildRootShell();
-                renderActiveTab();
+                selectMode = true; selectedIds.add(pid);
+                buildRootShell(); renderActiveTab();
                 return true;
             });
 
-            card.addView(mid); card.addView(bPlay); card.addView(bMenu);
             host.addView(card);
         }
     }
 
+    private TextView quickChip(String label, String txtColor, View.OnClickListener click) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(Color.parseColor(txtColor));
+        tv.setTextSize(10.2f);
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setSingleLine(true);
+        tv.setBackground(rippleBox(bgMain(), borderCard(), 8));
+        tv.setPadding(dp(8), dp(4), dp(8), dp(4));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, dp(6), 0);
+        tv.setLayoutParams(lp);
+        tv.setOnClickListener(click);
+        return tv;
+    }
+
+    private void showRunningManagerDialog() {
+        int cnt = SessionManager.getRunningCount();
+        if (cnt == 0) {
+            Toast.makeText(this, "কোনো প্রোফাইল বর্তমানে চালু নেই!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle("🟢 Running Profiles (" + cnt + " Active)")
+            .setMessage("সব চালু প্রোফাইল ব্যাকগ্রাউন্ডে সেফ আছে। সবগুলো একসাথে বন্ধ করতে চাও?")
+            .setPositiveButton("■ Stop ALL Profiles", (d, w) -> {
+                SessionManager.stopAll(this);
+                renderActiveTab();
+                Toast.makeText(this, "সব প্রোফাইল বন্ধ করা হয়েছে ✅", Toast.LENGTH_SHORT).show();
+            })
+            .setNegativeButton("থাকুক", null)
+            .show();
+    }
+
+    // 5-Account Exit Backup Guard before launching 6th account
     private void launchProfileWithBackupGuard(final int idx) {
         int unsynced = ProfileStore.getUnsyncedExits(this);
         int limit = ProfileStore.getBackupGuardLimit(this);
@@ -597,7 +803,7 @@ public class MainActivity extends Activity {
 
     private void showBackupChoiceDialog(final Runnable continueAction) {
         int unsynced = ProfileStore.getUnsyncedExits(this);
-        String msg = "তুমি ইতিমধ্যে " + unsynced + "টি অ্যাকাউন্ট থেকে বের হয়েছো!\nনতুন অ্যাকাউন্ট সুইচ করার আগে কি ডাটাবেজে ব্যাকআপ সেভ করতে চাও?";
+        String msg = "তুমি ইতিমধ্যে " + unsynced + "টি অ্যাকাউন্ট বন্ধ করে বের হয়েছো!\nনতুন অ্যাকাউন্টে ঢোকার আগে কি ডাটাবেজে ব্যাকআপ সেভ করতে চাও?";
         AlertDialog.Builder b = new AlertDialog.Builder(this)
             .setTitle("💾 ডাটাবেজ ব্যাকআপ ওয়ার্নিং")
             .setMessage(msg)
@@ -610,9 +816,7 @@ public class MainActivity extends Activity {
                             renderActiveTab();
                             if (continueAction != null) continueAction.run();
                         });
-                    } catch (Exception e) {
-                        handler.post(() -> Toast.makeText(this, "Err: " + e.getMessage(), Toast.LENGTH_LONG).show());
-                    }
+                    } catch (Exception e) { handler.post(() -> Toast.makeText(this, "Err: " + e.getMessage(), Toast.LENGTH_LONG).show()); }
                 }).start();
             })
             .setNeutralButton("🗜️ ZIP ব্যাকআপ", (d, w) -> {
@@ -628,14 +832,15 @@ public class MainActivity extends Activity {
                 ProfileStore.resetUnsyncedExits(this);
                 continueAction.run();
             });
-        } else {
-            b.setNegativeButton("বন্ধ করো", null);
-        }
+        } else b.setNegativeButton("বন্ধ করো", null);
         b.show();
     }
 
     private void launchProfileDirect(int idx) {
         try {
+            if (SessionManager.getRunningCount() >= 5 && !SessionManager.isRunning(profiles.getJSONObject(idx).optString("id"))) {
+                Toast.makeText(this, "⚠️ ৫+ প্রোফাইল একসাথে চালু আছে—র‍্যাম সেফ রাখতে অপ্রয়োজনীয়গুলো ■ দিয়ে বন্ধ করো!", Toast.LENGTH_LONG).show();
+            }
             JSONObject p = profiles.getJSONObject(idx);
             p.put("last_open", ProfileStore.bdTime());
             profiles.put(idx, p);
@@ -649,28 +854,29 @@ public class MainActivity extends Activity {
     private LinearLayout statCard(String big, String lbl, String color) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(rippleBox(bgCard(), borderCard(), 12));
-        c.setPadding(dp(9), dp(9), dp(9), dp(9));
+        c.setBackground(card3DBox(borderCard(), 12));
+        if (Build.VERSION.SDK_INT >= 21) c.setElevation(dp(3));
+        c.setPadding(dp(9), dp(8), dp(9), dp(8));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         lp.setMargins(dp(2), 0, dp(2), 0); c.setLayoutParams(lp);
         TextView t1 = new TextView(this);
-        t1.setText(big); t1.setTextColor(Color.parseColor(color)); t1.setTextSize(18); t1.setTypeface(null, Typeface.BOLD);
+        t1.setText(big); t1.setTextColor(Color.parseColor(color)); t1.setTextSize(17); t1.setTypeface(null, Typeface.BOLD);
         TextView t2 = new TextView(this);
-        t2.setText(lbl); t2.setTextColor(Color.parseColor(txtSub())); t2.setTextSize(10.5f);
+        t2.setText(lbl); t2.setTextColor(Color.parseColor(txtSub())); t2.setTextSize(10f);
         c.addView(t1); c.addView(t2);
         return c;
     }
 
     private void renderProxiesTab() {
         TextView h = new TextView(this);
-        h.setText("🌐 Proxy Vault (" + proxies.length() + ")");
-        h.setTextColor(Color.parseColor(txtPrimary())); h.setTextSize(16); h.setTypeface(null, Typeface.BOLD);
+        h.setText("🌐 Proxy Vault & SIM IP Rotator (" + proxies.length() + ")");
+        h.setTextColor(Color.parseColor(txtPrimary())); h.setTextSize(15.5f); h.setTypeface(null, Typeface.BOLD);
         h.setPadding(0, 0, 0, dp(8));
         contentContainer.addView(h);
 
         LinearLayout btns = new LinearLayout(this);
         btns.setOrientation(LinearLayout.HORIZONTAL);
-        Button bAdd = miniBtn("+ Add Bulk Proxies", accent(), v -> {
+        Button bAdd = miniBtn("+ Add Proxies", accent(), v -> {
             final EditText et = new EditText(this);
             et.setHint("ip:port:user:pass বা socks5://ip:port (প্রতি লাইনে ১টা)");
             et.setMinLines(4);
@@ -680,12 +886,11 @@ public class MainActivity extends Activity {
                         String s = line.trim();
                         if (!s.isEmpty()) proxies.put(s);
                     }
-                    ProfileStore.saveProxies(this, proxies);
-                    renderActiveTab();
+                    ProfileStore.saveProxies(this, proxies); renderActiveTab();
                 }).setNegativeButton("Cancel", null).show();
         });
         bAdd.setTextColor(Color.BLACK);
-        Button bMyIp = miniBtn("📡 Test My Direct IP", "#0284C7", v -> runProxyTestDialog(""));
+        Button bMyIp = miniBtn("📡 Check SIM IP Diff", "#0284C7", v -> runIpDiffChecker(""));
         btns.addView(bAdd); btns.addView(bMyIp);
         contentContainer.addView(btns);
 
@@ -695,79 +900,242 @@ public class MainActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setBackground(rippleBox(bgCard(), borderCard(), 12));
+            row.setBackground(card3DBox(borderCard(), 12));
             row.setPadding(dp(10), dp(9), dp(8), dp(9));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             lp.setMargins(0, dp(7), 0, 0); row.setLayoutParams(lp);
 
             TextView t = new TextView(this);
             t.setText((i + 1) + ". " + px);
-            t.setTextColor(Color.parseColor(txtPrimary())); t.setTextSize(12f);
+            t.setTextColor(Color.parseColor(txtPrimary())); t.setTextSize(11.5f);
             t.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-            Button bTst = miniBtn("Ping", "#059669", v -> runProxyTestDialog(px));
+            Button bTst = miniBtn("Ping", "#059669", v -> runIpDiffChecker(px));
             Button del = miniBtn("🗑️", "#E11D48", v -> { proxies.remove(pi); ProfileStore.saveProxies(this, proxies); renderActiveTab(); });
             row.addView(t); row.addView(bTst); row.addView(del);
             contentContainer.addView(row);
         }
     }
 
-    private void runProxyTestDialog(final String px) {
-        Toast.makeText(this, "Testing IP & Ping...", Toast.LENGTH_SHORT).show();
+    private void runIpDiffChecker(final String px) {
+        Toast.makeText(this, "Checking IP & Ping...", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
-            final String res = IdentityGenerator.testProxyOrDirect(px);
+            final JSONObject res = IdentityGenerator.fetchIpDetails(px);
             handler.post(() -> {
-                if (!isFinishing() && !isDestroyed()) {
-                    new AlertDialog.Builder(this)
-                        .setTitle(px.isEmpty() ? "📡 Direct Connection IP" : "📡 Proxy Test")
-                        .setMessage(res)
-                        .setPositiveButton("OK", null).show();
+                if (isFinishing() || isDestroyed()) return;
+                if (!res.optBoolean("ok")) {
+                    new AlertDialog.Builder(this).setTitle("🔴 Connection Failed").setMessage(res.optString("err")).setPositiveButton("OK", null).show();
+                    return;
                 }
+                String curIp = res.optString("ip");
+                String prevIp = sp.getString("last_checked_ip", "");
+                String diffNote = "";
+                if (px.isEmpty()) {
+                    if (prevIp.isEmpty()) diffNote = "\n🆕 প্রথম IP সেভ হয়েছে!";
+                    else if (prevIp.equals(curIp)) diffNote = "\n⚠️ সতর্কতা: আগের IP (" + prevIp + ") বদলায়নি! Airplane Mode ON/OFF করো।";
+                    else diffNote = "\n✅ দারুণ! IP বদলেছে (" + prevIp + " → " + curIp + ")";
+                    sp.edit().putString("last_checked_ip", curIp).apply();
+                }
+                String msg = "🟢 LIVE (" + res.optLong("ms") + "ms)\nIP: " + curIp + "\nLocation: " + res.optString("city") + ", " + res.optString("country") + "\nISP: " + res.optString("isp") + diffNote;
+                new AlertDialog.Builder(this).setTitle(px.isEmpty() ? "📡 SIM / WiFi IP Diff Checker" : "📡 Proxy Ping Result")
+                    .setMessage(msg).setPositiveButton("OK", null).show();
             });
         }).start();
     }
 
     private void renderSettingsTab() {
-        contentContainer.addView(actionCard("🎨 UI, Theme & Card Customizer Studio", "ডার্ক/OLED/লাইট থিম, Accent কালার, ফন্ট সাইজ, কার্ড ঘনত্ব কাস্টমাইজ করো", v -> showUiCustomizerDialog()));
-        contentContainer.addView(actionCard("⚡ Engine, Backup Guard (5-Limit), AI & Hot-Patch", "৫ প্রোফাইল ব্যাকআপ ওয়ার্নিং লিমিট, Firebase, Gemini Key ও রিমোট হট-প্যাচ সেট করো", v -> showEngineSettings()));
+        contentContainer.addView(actionCard("🌐 Master Global Stealth & Fingerprint Center", "১ ক্লিকে সব প্রোফাইলের Fingerprint (X-Safe Real / Strict / Fast), WebRTC, AdBlock ও Start URL সেট করো", v -> showMasterGlobalDialog()));
+        contentContainer.addView(actionCard("📂 Folder, Hot-Patch (hotpatch.js) & Storage Paths", "বর্তমান ফোল্ডার: " + AppPaths.getWorkspaceDir(this).getAbsolutePath(), v -> showPathsDialog()));
+        contentContainer.addView(actionCard("🎨 UI, 3D Theme & Card Customizer Studio", "৬টি প্রো থিম, Accent কালার, কার্ড ঘনত্ব ও ফন্ট স্কেল কাস্টমাইজ করো", v -> showUiCustomizerDialog()));
+        contentContainer.addView(actionCard("⚡ Backup Guard (5-Limit), Firebase & Gemini AI", "৫ অ্যাকাউন্ট ব্যাকআপ ওয়ার্নিং লিমিট, Firebase DB ও Gemini API Key সেট করো", v -> showEngineSettings()));
         contentContainer.addView(actionCard("☁️ Firebase Cloud Sync", "সব প্রোফাইল ক্লাউডে আপলোড বা অন্য ফোনে রিস্টোর করো", v -> showFirebaseSyncDialog()));
-        contentContainer.addView(actionCard("🗜️ Full ZIP Backup & Restore", "Downloads/AntiBSR_v2_Exports-এ ফুল ব্যাকআপ নাও বা রিস্টোর করো", v -> showZipBackupDialog()));
+        contentContainer.addView(actionCard("🗜️ Full ZIP Backup & Restore", "তোমার ফোল্ডারে ফুল ZIP ব্যাকআপ নাও বা রিস্টোর করো", v -> showZipBackupDialog()));
     }
 
     private void renderToolsTab() {
         contentContainer.addView(actionCard("📥 Bulk Import Cookies / Accounts (100+ Lines)", "একসাথে অনেকগুলো auth_token বা user:pass:email:token পেস্ট করে অটো প্রোফাইল বানাও", v -> showBulkCookieImportDialog()));
-        contentContainer.addView(actionCard("🔖 Bookmarklet & Custom JS Vault (" + bookmarklets.length() + ")", "নিজের সব বুকমার্কলেট সেভ, এডিট ও ডিলিট করো — ব্রাউজারে ১ ট্যাপে চলবে", v -> showBookmarkletsManager()));
-        contentContainer.addView(actionCard("🔍 4-API X Live Checker (Multi-Fallback)", "সব প্রোফাইলের X স্ট্যাটাস LIVE নাকি SUSPENDED চেক করো", v -> run4ApiXChecker(null)));
-        contentContainer.addView(actionCard("📄 Export All to Google Sheets (CSV)", "সব প্রোফাইল, ইউজারনেম, পাসওয়ার্ড ও কুকি CSV ফাইলে এক্সপোর্ট করো", v -> exportCsvList(null)));
-        contentContainer.addView(actionCard("🩺 Self-Healing Doctor & Auto-Repair", "নষ্ট প্রোফাইল অটো-রিপেয়ার, ক্র্যাশ লগ এক্সপোর্ট ও স্টোরেজ হেলথ চেক", v -> showDoctorPanel()));
+        contentContainer.addView(actionCard("🔖 Bookmarklet & Custom JS Vault (" + bookmarklets.length() + ")", "নিজের সব বুকমার্কলেট সেভ, এডিট ও ডিলিট করো", v -> showBookmarkletsManager()));
+        contentContainer.addView(actionCard("🔍 4-API X Live Checker (Multi-Fallback)", "সব প্রোফাইলের X স্ট্যাটাস LIVE নাকি DEAD চেক করো", v -> run4ApiXChecker(null)));
+        contentContainer.addView(actionCard("📄 Export All to Google Sheets (CSV)", "সব প্রোফাইল, ইউজারনেম, পাসওয়ার্ড, Auth Token ও কুকি CSV ফাইলে এক্সপোর্ট করো", v -> exportCsvList(null)));
+        contentContainer.addView(actionCard("🩺 Self-Healing Doctor & Manual Bug Note", "ডাটাবেজ অটো-রিপেয়ার, bug_report.txt-এ নোট লেখা ও হট-প্যাচ রিসেট", v -> showDoctorPanel()));
         contentContainer.addView(actionCard("🗑️ Trash Bin (" + trash.length() + ")", "ডিলিট করা প্রোফাইল রিস্টোর করো বা স্থায়ীভাবে মুছো", v -> showTrashDialog()));
-        contentContainer.addView(actionCard("🔋 Background Power Mode", "ফোন যেন ব্যাকগ্রাউন্ডে ব্রাউজার কিল না করে", v -> requestBatteryIgnore()));
+        contentContainer.addView(actionCard("🔋 Background Power Mode", "ফোন যেন ব্যাকগ্রাউন্ডে চালু প্রোফাইল কিল না করে", v -> requestBatteryIgnore()));
     }
 
     private LinearLayout actionCard(String title, String sub, View.OnClickListener click) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(rippleBox(bgCard(), borderCard(), cardRadius));
+        c.setBackground(card3DBox(borderCard(), cardRadius));
+        if (Build.VERSION.SDK_INT >= 21) c.setElevation(dp(3));
         c.setPadding(dp(14), dp(13), dp(14), dp(13));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, 0, 0, dp(9)); c.setLayoutParams(lp);
         TextView t1 = new TextView(this);
         t1.setText(title); t1.setTextColor(Color.parseColor(txtPrimary())); t1.setTextSize(spf(13.5f)); t1.setTypeface(null, Typeface.BOLD);
         TextView t2 = new TextView(this);
-        t2.setText(sub); t2.setTextColor(Color.parseColor(txtSub())); t2.setTextSize(spf(11.5f));
+        t2.setText(sub); t2.setTextColor(Color.parseColor(txtSub())); t2.setTextSize(spf(11f));
         c.addView(t1); c.addView(t2);
         c.setOnClickListener(click);
         return c;
+    }
+
+    // Master Global Stealth & Fingerprint Control Center (1-Click Apply to ALL profiles!)
+    private void showMasterGlobalDialog() {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout lay = new LinearLayout(this);
+        lay.setOrientation(LinearLayout.VERTICAL); lay.setPadding(dp(16), dp(12), dp(16), dp(12));
+
+        final Spinner spPre = new Spinner(this);
+        spPre.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{
+            "🟢 X-Safe Real Native (0 Masking - Recommended)",
+            "🎭 Custom UA Rotate Mode",
+            "⚡ Ultra-Fast X Farming (Native + Low Motion)"
+        }));
+        final EditText etUrl = mkEdit("Default Start URL (all profiles)", sp.getString("global_start_url", "https://x.com"));
+        final CheckBox cbWrtc = new CheckBox(this); cbWrtc.setText("Block WebRTC IP Leak (Recommended)"); cbWrtc.setChecked(sp.getBoolean("global_webrtc_off", true));
+        final CheckBox cbAd = new CheckBox(this); cbAd.setText("Built-in Ad & Tracker Blocker (Zero Crash)"); cbAd.setChecked(sp.getBoolean("global_adblock", true));
+        final CheckBox cbDk = new CheckBox(this); cbDk.setText("Enable Floating PRO Dock on All Profiles"); cbDk.setChecked(sp.getBoolean("global_dock_on", true));
+        final CheckBox cbRed = new CheckBox(this); cbRed.setText("Reduce X Animations (Smooth Low-RAM)"); cbRed.setChecked(sp.getBoolean("reduce_motion", true));
+        final CheckBox cbDark = new CheckBox(this); cbDark.setText("Force Dark Mode on Websites"); cbDark.setChecked(sp.getBoolean("global_force_dark", false));
+        final CheckBox cbDesk = new CheckBox(this); cbDesk.setText("Default Desktop Mode on All Profiles"); cbDesk.setChecked(sp.getBoolean("global_desktop", false));
+
+        lay.addView(spPre); lay.addView(etUrl); lay.addView(cbWrtc); lay.addView(cbAd); lay.addView(cbDk); lay.addView(cbRed); lay.addView(cbDark); lay.addView(cbDesk);
+        sv.addView(lay);
+
+        new AlertDialog.Builder(this).setTitle("🌐 Master Global Control (All Profiles)").setView(sv)
+            .setPositiveButton("Apply to ALL Profiles", (d, w) -> {
+                String mode = spPre.getSelectedItemPosition() == 1 ? "custom" : "native";
+                String url = etUrl.getText().toString().trim();
+                sp.edit().putString("global_start_url", url)
+                    .putBoolean("global_webrtc_off", cbWrtc.isChecked())
+                    .putBoolean("global_adblock", cbAd.isChecked())
+                    .putBoolean("global_dock_on", cbDk.isChecked())
+                    .putBoolean("reduce_motion", cbRed.isChecked())
+                    .putBoolean("global_force_dark", cbDark.isChecked())
+                    .putBoolean("global_desktop", cbDesk.isChecked()).apply();
+                int cnt = ProfileStore.applyMasterGlobalToAll(this, mode, cbDk.isChecked(), url, cbDesk.isChecked());
+                profiles = ProfileStore.loadProfiles(this); renderActiveTab();
+                Toast.makeText(this, cnt + "টি প্রোফাইল এক ক্লিকে আপডেট হয়েছে ✅", Toast.LENGTH_LONG).show();
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    // Custom Folder, Hot-Patch, Backup & Download Paths Dialog
+    private void showPathsDialog() {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout lay = new LinearLayout(this);
+        lay.setOrientation(LinearLayout.VERTICAL); lay.setPadding(dp(16), dp(12), dp(16), dp(12));
+
+        TextView info = new TextView(this);
+        info.setText("All Files Access: " + (AppPaths.hasAllFilesAccess() ? "✅ GRANTED" : "⚠️ NOT GRANTED (ট্যাপ করে পারমিশন দাও)") +
+            "\nActive Workspace:\n" + AppPaths.getWorkspaceDir(this).getAbsolutePath());
+        info.setTextSize(11.5f); info.setPadding(0, 0, 0, dp(8));
+
+        Button bPerm = new Button(this); bPerm.setText("📂 Grant All Files Access (Android 11+)");
+        bPerm.setOnClickListener(v -> requestAllFilesPermission());
+
+        final EditText etWs = mkEdit("Workspace Folder Path", sp.getString("path_workspace", AppPaths.DEFAULT_FOLDER));
+        final EditText etHp = mkEdit("Custom hotpatch.js Path (blank = inside workspace)", sp.getString("path_hotpatch", ""));
+        final EditText etBk = mkEdit("Custom Backup Folder (blank = workspace/Backups)", sp.getString("path_backup", ""));
+        final EditText etDl = mkEdit("Downloads Subfolder Name", sp.getString("path_download_sub", "AntiBSR_Downloads"));
+
+        lay.addView(info); lay.addView(bPerm); lay.addView(etWs); lay.addView(etHp); lay.addView(etBk); lay.addView(etDl);
+        sv.addView(lay);
+
+        new AlertDialog.Builder(this).setTitle("📂 Storage & Hot-Patch Paths").setView(sv)
+            .setPositiveButton("Save Paths", (d, w) -> {
+                sp.edit().putString("path_workspace", etWs.getText().toString().trim())
+                    .putString("path_hotpatch", etHp.getText().toString().trim())
+                    .putString("path_backup", etBk.getText().toString().trim())
+                    .putString("path_download_sub", etDl.getText().toString().trim()).apply();
+                File hp = AppPaths.getHotPatchFile(this);
+                renderActiveTab();
+                Toast.makeText(this, "Saved ✅\nhotpatch.js: " + hp.getAbsolutePath(), Toast.LENGTH_LONG).show();
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    // Expanded Account Info + Cookie Vault Popup (Username, Pass, Email, DOB, Auth Token at TOP with individual Copy buttons!)
+    private void showProfileVaultDialog(final int idx) {
+        try {
+            final JSONObject p = profiles.getJSONObject(idx);
+            ScrollView sv = new ScrollView(this);
+            LinearLayout lay = new LinearLayout(this);
+            lay.setOrientation(LinearLayout.VERTICAL); lay.setPadding(dp(14), dp(10), dp(14), dp(10));
+
+            final String u = p.optString("x_user", "");
+            final String pw = p.optString("x_pass", "");
+            final String em = p.optString("x_email", "");
+            final String dob = p.optString("dob", "");
+            final String hdr = p.optString("cookies_header", "");
+            final String jsn = p.optString("cookies_json", "[]");
+            final String tok = p.optString("auth_token", ProfileStore.extractAuthTokenFromHeader(hdr));
+
+            lay.addView(copyRowView("👤 Username", u.isEmpty() ? "(খালি)" : "@" + u, u));
+            lay.addView(copyRowView("🔒 Password", pw.isEmpty() ? "(খালি)" : pw, pw));
+            lay.addView(copyRowView("📧 Email", em.isEmpty() ? "(খালি)" : em, em));
+            lay.addView(copyRowView("🎂 DOB", dob.isEmpty() ? "(খালি)" : dob, dob));
+            lay.addView(copyRowView("🔑 auth_token", tok.isEmpty() ? "(খালি)" : tok, tok));
+
+            LinearLayout btnRow = new LinearLayout(this);
+            btnRow.setOrientation(LinearLayout.HORIZONTAL);
+            btnRow.setPadding(0, dp(8), 0, dp(6));
+            Button b1 = miniBtn("📋 Copy Header", "#059669", v -> copyClip("Cookie Header", hdr));
+            Button b2 = miniBtn("🍪 Copy JSON", "#0284C7", v -> copyClip("Cookie JSON", jsn));
+            btnRow.addView(b1); btnRow.addView(b2);
+            lay.addView(btnRow);
+
+            final EditText etCk = mkEdit("Edit / Paste Cookies (Header, JSON, or auth_token)", hdr.isEmpty() ? jsn : hdr);
+            etCk.setMinLines(4);
+            lay.addView(etCk);
+            sv.addView(lay);
+
+            new AlertDialog.Builder(this).setTitle("📋 Account & Cookie Vault: " + p.optString("name")).setView(sv)
+                .setPositiveButton("Save Cookies", (d, w) -> {
+                    try {
+                        String val = etCk.getText().toString().trim();
+                        if (val.startsWith("[")) p.put("cookies_json", val);
+                        else if (!val.contains("=") && val.length() >= 30) {
+                            p.put("auth_token", val);
+                            p.put("cookies_header", "auth_token=" + val);
+                        } else {
+                            p.put("cookies_header", val);
+                            String extracted = ProfileStore.extractAuthTokenFromHeader(val);
+                            if (!extracted.isEmpty()) p.put("auth_token", extracted);
+                        }
+                        profiles.put(idx, p); ProfileStore.saveProfiles(this, profiles); renderActiveTab();
+                        Toast.makeText(this, "Saved ✅", Toast.LENGTH_SHORT).show();
+                    } catch (Exception ignored) {}
+                }).setNegativeButton("Close", null).show();
+        } catch (Exception ignored) {}
+    }
+
+    private LinearLayout copyRowView(final String label, String display, final String rawVal) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(8), dp(6), dp(6), dp(6));
+        row.setBackground(rippleBox("#162033", "#243247", 9));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(5)); row.setLayoutParams(lp);
+
+        TextView tv = new TextView(this);
+        tv.setText(label + ": " + display);
+        tv.setTextColor(Color.WHITE); tv.setTextSize(11.5f); tv.setSingleLine(true);
+        tv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button b = miniBtn("📋 Copy", "#00E676", v -> copyClip(label, rawVal));
+        b.setTextColor(Color.BLACK);
+        row.addView(tv); row.addView(b);
+        return row;
     }
 
     private void showProfileMenu(final int idx) {
         final JSONObject p = profiles.optJSONObject(idx);
         if (p == null) return;
         String[] opts = {
-            "▶ Launch Browser",
-            "🎭 1-Tap Change / Rotate User-Agent",
-            "🛠️ Full Pro Editor (Identity, Proxy, Stealth, Notes)",
-            "🍪 Cookie Vault (Header / JSON / Netscape)",
+            SessionManager.isRunning(p.optString("id")) ? "🟢 Open Running Session" : "▶ Launch Browser",
+            "📋 Account Info & Cookie Vault",
+            "🎭 1-Tap Rotate User-Agent",
+            "🛠️ Full GoLogin-Style Profile Editor",
             "🎲 Auto-Generate Identity (Free API + Offline)",
             "📌 " + (p.optBoolean("pinned", false) ? "Unpin Profile" : "Pin to Top"),
             "📄 Duplicate Profile",
@@ -775,18 +1143,15 @@ public class MainActivity extends Activity {
         };
         new AlertDialog.Builder(this).setTitle(p.optString("name")).setItems(opts, (d, w) -> {
             if (w == 0) launchProfileWithBackupGuard(idx);
-            else if (w == 1) {
+            else if (w == 1) showProfileVaultDialog(idx);
+            else if (w == 2) {
                 try {
                     String newUa = ProfileStore.generateRandomFirefoxUA();
-                    p.put("fp_mode", "custom");
-                    p.put("ua", newUa);
-                    profiles.put(idx, p);
-                    ProfileStore.saveProfiles(this, profiles);
-                    renderActiveTab();
-                    Toast.makeText(this, "UA Changed ✅\n" + newUa, Toast.LENGTH_LONG).show();
+                    p.put("fp_mode", "custom"); p.put("ua", newUa);
+                    profiles.put(idx, p); ProfileStore.saveProfiles(this, profiles); renderActiveTab();
+                    Toast.makeText(this, "UA Changed ✅", Toast.LENGTH_SHORT).show();
                 } catch (Exception ignored) {}
-            } else if (w == 2) showDeepProfileEditor(idx);
-            else if (w == 3) showProfileVaultDialog(idx);
+            } else if (w == 3) showDeepProfileEditor(idx);
             else if (w == 4) {
                 Toast.makeText(this, "Generating Identity...", Toast.LENGTH_SHORT).show();
                 new Thread(() -> {
@@ -797,9 +1162,7 @@ public class MainActivity extends Activity {
                             p.put("x_email", id.optString("x_email"));
                             p.put("x_pass", id.optString("x_pass"));
                             p.put("dob", id.optString("dob"));
-                            profiles.put(idx, p);
-                            ProfileStore.saveProfiles(this, profiles);
-                            renderActiveTab();
+                            profiles.put(idx, p); ProfileStore.saveProfiles(this, profiles); renderActiveTab();
                             Toast.makeText(this, "Identity Saved (" + id.optString("source") + ") ✅", Toast.LENGTH_LONG).show();
                         } catch (Exception ignored) {}
                     });
@@ -809,22 +1172,19 @@ public class MainActivity extends Activity {
                     p.put("pinned", !p.optBoolean("pinned", false));
                     profiles.put(idx, p);
                     profiles = ProfileStore.organizeFolder(profiles, "All Profiles", "X-ID-#");
-                    ProfileStore.saveProfiles(this, profiles);
-                    renderActiveTab();
+                    ProfileStore.saveProfiles(this, profiles); renderActiveTab();
                 } catch (Exception ignored) {}
             } else if (w == 6) {
                 try {
                     JSONObject copy = new JSONObject(p.toString());
                     copy.put("id", "P" + System.currentTimeMillis() + "_" + new Random().nextInt(9999));
                     copy.put("name", copy.optString("name") + " Copy");
-                    profiles.put(copy);
-                    ProfileStore.saveProfiles(this, profiles);
-                    renderActiveTab();
+                    profiles.put(copy); ProfileStore.saveProfiles(this, profiles); renderActiveTab();
                 } catch (Exception ignored) {}
             } else if (w == 7) {
+                SessionManager.stopProfile(this, p.optString("id"));
                 trash.put(p); profiles.remove(idx);
-                ProfileStore.saveTrash(this, trash); ProfileStore.saveProfiles(this, profiles);
-                renderActiveTab();
+                ProfileStore.saveTrash(this, trash); ProfileStore.saveProfiles(this, profiles); renderActiveTab();
             }
         }).show();
     }
@@ -838,41 +1198,27 @@ public class MainActivity extends Activity {
 
             final EditText etName = mkEdit("Profile Name", p.optString("name"));
             final EditText etFolder = mkEdit("Folder", p.optString("folder", "Twitter All Account"));
-            final EditText etTag = mkEdit("Tag (e.g. VIP, Warmup, Sold)", p.optString("tag"));
+            final EditText etTag = mkEdit("Tag (VIP, Warmup, Sold)", p.optString("tag"));
             final EditText etStart = mkEdit("Start URL", p.optString("start_url", "https://x.com"));
             final EditText etU = mkEdit("X Username", p.optString("x_user"));
             final EditText etEm = mkEdit("Email", p.optString("x_email"));
             final EditText etPw = mkEdit("Password", p.optString("x_pass"));
             final EditText etDob = mkEdit("DOB", p.optString("dob"));
+            final EditText etTok = mkEdit("auth_token", p.optString("auth_token"));
             final EditText etPx = mkEdit("Proxy (ip:port:user:pass or socks5://...)", p.optString("proxy"));
             final Spinner spFp = new Spinner(this);
-            final String[] fpOpts = {"🟢 Authentic Native (0 Masking - Recommended)", "🎭 Custom User-Agent Override"};
-            spFp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, fpOpts));
+            spFp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"🟢 Authentic Native (0 Masking)", "🎭 Custom User-Agent Override"}));
             spFp.setSelection("custom".equals(p.optString("fp_mode", "native")) ? 1 : 0);
-            final EditText etUa = mkEdit("Custom User-Agent", p.optString("ua", ProfileStore.generateAuthenticNativeUA()));
-            Button bRotUa = new Button(this); bRotUa.setText("🎲 Generate New Firefox UA");
-            bRotUa.setOnClickListener(v -> {
-                spFp.setSelection(1);
-                etUa.setText(ProfileStore.generateRandomFirefoxUA());
-            });
-            final CheckBox cbDesk = new CheckBox(this); cbDesk.setText("Start in Desktop Mode"); cbDesk.setChecked(p.optBoolean("desktop", false));
-            final CheckBox cbDock = new CheckBox(this); cbDock.setText("Enable Floating PRO Dock"); cbDock.setChecked(p.optBoolean("dock_on", true));
+            final EditText etUa = mkEdit("User-Agent", p.optString("ua", ProfileStore.generateAuthenticNativeUA()));
+            Button bRotUa = new Button(this); bRotUa.setText("🎲 Generate Random Firefox UA");
+            bRotUa.setOnClickListener(v -> { spFp.setSelection(1); etUa.setText(ProfileStore.generateRandomFirefoxUA()); });
+            final CheckBox cbDesk = new CheckBox(this); cbDesk.setText("Desktop Mode"); cbDesk.setChecked(p.optBoolean("desktop", false));
+            final CheckBox cbDock = new CheckBox(this); cbDock.setText("Floating PRO Dock"); cbDock.setChecked(p.optBoolean("dock_on", true));
             final EditText etNote = mkEdit("Notes", p.optString("note"));
 
-            Button bGen = new Button(this); bGen.setText("🎲 Auto-Fill Free API Identity");
-            bGen.setOnClickListener(v -> new Thread(() -> {
-                final JSONObject id = IdentityGenerator.generateIdentityOnlineOrOffline();
-                handler.post(() -> {
-                    etU.setText(id.optString("x_user"));
-                    etEm.setText(id.optString("x_email"));
-                    etPw.setText(id.optString("x_pass"));
-                    etDob.setText(id.optString("dob"));
-                    Toast.makeText(this, "Filled (" + id.optString("source") + ") ✅", Toast.LENGTH_SHORT).show();
-                });
-            }).start());
-
-            lay.addView(bGen); lay.addView(etName); lay.addView(etFolder); lay.addView(etTag); lay.addView(etStart);
-            lay.addView(etU); lay.addView(etEm); lay.addView(etPw); lay.addView(etDob);
+            lay.addView(etName); lay.addView(etFolder); lay.addView(etTag); lay.addView(etStart);
+            lay.addView(etU); lay.addView(etEm); lay.addView(etPw); lay.addView(etDob); lay.addView(etTok);
             lay.addView(etPx); lay.addView(spFp); lay.addView(etUa); lay.addView(bRotUa); lay.addView(cbDesk); lay.addView(cbDock); lay.addView(etNote);
             sv.addView(lay);
 
@@ -887,16 +1233,19 @@ public class MainActivity extends Activity {
                         p.put("x_email", etEm.getText().toString().trim());
                         p.put("x_pass", etPw.getText().toString().trim());
                         p.put("dob", etDob.getText().toString().trim());
+                        String tok = etTok.getText().toString().trim();
+                        p.put("auth_token", tok);
+                        if (!tok.isEmpty() && !p.optString("cookies_header").contains("auth_token=")) {
+                            p.put("cookies_header", "auth_token=" + tok);
+                        }
                         p.put("proxy", etPx.getText().toString().trim());
                         p.put("fp_mode", spFp.getSelectedItemPosition() == 1 ? "custom" : "native");
                         p.put("ua", etUa.getText().toString().trim());
                         p.put("desktop", cbDesk.isChecked());
                         p.put("dock_on", cbDock.isChecked());
                         p.put("note", etNote.getText().toString().trim());
-                        profiles.put(idx, p);
-                        ProfileStore.saveProfiles(this, profiles);
-                        renderActiveTab();
-                        Toast.makeText(this, "Profile Saved ✅", Toast.LENGTH_SHORT).show();
+                        profiles.put(idx, p); ProfileStore.saveProfiles(this, profiles); renderActiveTab();
+                        Toast.makeText(this, "Saved ✅", Toast.LENGTH_SHORT).show();
                     } catch (Exception ignored) {}
                 }).setNegativeButton("Cancel", null).show();
         } catch (Exception ignored) {}
@@ -904,7 +1253,7 @@ public class MainActivity extends Activity {
 
     private EditText mkEdit(String hint, String val) {
         EditText et = new EditText(this);
-        et.setHint(hint); et.setText(val); et.setTextSize(13f);
+        et.setHint(hint); et.setText(val); et.setTextSize(12.5f);
         return et;
     }
 
@@ -912,13 +1261,13 @@ public class MainActivity extends Activity {
         if (selectedIds.isEmpty()) { Toast.makeText(this, "আগে অন্তত ১টি প্রোফাইল সিলেক্ট করো!", Toast.LENGTH_SHORT).show(); return; }
         String[] actions = {
             "🌐 Bulk Assign Proxies (Line-by-Line)",
-            "🟢 Bulk Set Fingerprint: Authentic Native (0 Masking)",
+            "🟢 Bulk Set Fingerprint: Authentic Native (0 Mask)",
             "🎭 Bulk Rotate Random Firefox UA",
             "📁 Bulk Move to Folder",
-            "🏷️ Bulk Set Color Tag (VIP / Warmup / Sold)",
+            "🏷️ Bulk Set Color Tag",
             "🔗 Bulk Change Start URL",
             "🔍 Bulk 4-API X Live Check",
-            "📄 Bulk Export Selected to CSV (Google Sheets)",
+            "📄 Bulk Export Selected to CSV",
             "🗑️ Bulk Move Selected to Trash"
         };
         new AlertDialog.Builder(this).setTitle("⚡ Bulk Edit (" + selectedIds.size() + " Selected)").setItems(actions, (d, w) -> {
@@ -935,7 +1284,6 @@ public class MainActivity extends Activity {
                             }
                         }
                         ProfileStore.saveProfiles(this, profiles); renderActiveTab();
-                        Toast.makeText(this, "Proxies Assigned ✅", Toast.LENGTH_SHORT).show();
                     }).setNegativeButton("Cancel", null).show();
             } else if (w == 1 || w == 2) {
                 for (int i = 0; i < profiles.length(); i++) {
@@ -948,10 +1296,9 @@ public class MainActivity extends Activity {
                     }
                 }
                 ProfileStore.saveProfiles(this, profiles); renderActiveTab();
-                Toast.makeText(this, "Fingerprints Updated ✅", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Updated ✅", Toast.LENGTH_SHORT).show();
             } else if (w == 3 || w == 4 || w == 5) {
-                final EditText et = new EditText(this);
-                et.setHint(w == 3 ? "Folder Name" : (w == 4 ? "Tag (e.g. VIP)" : "https://x.com"));
+                final EditText et = mkEdit(w == 3 ? "Folder" : (w == 4 ? "Tag" : "https://x.com"), "");
                 new AlertDialog.Builder(this).setTitle(actions[w]).setView(et)
                     .setPositiveButton("Apply", (d2, w2) -> {
                         String val = et.getText().toString().trim();
@@ -964,11 +1311,9 @@ public class MainActivity extends Activity {
                         }
                         if (w == 3 && !val.isEmpty() && !folders.contains(val)) { folders.add(val); saveFolders(); }
                         ProfileStore.saveProfiles(this, profiles); renderActiveTab();
-                        Toast.makeText(this, "Bulk Updated ✅", Toast.LENGTH_SHORT).show();
                     }).setNegativeButton("Cancel", null).show();
-            } else if (w == 6) {
-                run4ApiXChecker(new HashSet<>(selectedIds));
-            } else if (w == 7) {
+            } else if (w == 6) run4ApiXChecker(new HashSet<>(selectedIds));
+            else if (w == 7) {
                 List<JSONObject> picked = new ArrayList<>();
                 for (int i = 0; i < profiles.length(); i++) {
                     JSONObject o = profiles.optJSONObject(i);
@@ -979,13 +1324,13 @@ public class MainActivity extends Activity {
                 JSONArray keep = new JSONArray();
                 for (int i = 0; i < profiles.length(); i++) {
                     JSONObject o = profiles.optJSONObject(i);
-                    if (o != null && selectedIds.contains(o.optString("id"))) trash.put(o);
-                    else if (o != null) keep.put(o);
+                    if (o != null && selectedIds.contains(o.optString("id"))) {
+                        SessionManager.stopProfile(this, o.optString("id"));
+                        trash.put(o);
+                    } else if (o != null) keep.put(o);
                 }
                 profiles = keep; selectedIds.clear();
-                ProfileStore.saveProfiles(this, profiles); ProfileStore.saveTrash(this, trash);
-                renderActiveTab();
-                Toast.makeText(this, "Moved to Trash 🗑️", Toast.LENGTH_SHORT).show();
+                ProfileStore.saveProfiles(this, profiles); ProfileStore.saveTrash(this, trash); renderActiveTab();
             }
         }).show();
     }
@@ -997,12 +1342,12 @@ public class MainActivity extends Activity {
 
         final Spinner spTh = new Spinner(this);
         spTh.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
-            new String[]{"Hacker Dark", "OLED Pitch Black", "Midnight Blue", "Cyber Purple", "Clean Light"}));
+            new String[]{"Hacker Neon Dark", "OLED Pitch Black", "Midnight Blue", "Cyber Purple", "Emerald Glass", "Clean Light"}));
         spTh.setSelection(themeIdx);
 
         final Spinner spAc = new Spinner(this);
-        final String[] accNames = {"Neon Green (#00E676)", "Sky Blue (#38BDF8)", "Amber Gold (#F59E0B)", "Cyber Pink (#F43F5E)", "Purple (#A855F7)"};
-        final String[] accHex = {"#00E676", "#38BDF8", "#F59E0B", "#F43F5E", "#A855F7"};
+        final String[] accNames = {"Neon Green", "Sky Blue", "Amber Gold", "Cyber Pink", "Electric Purple", "Cyan"};
+        final String[] accHex = {"#00E676", "#38BDF8", "#F59E0B", "#F43F5E", "#A855F7", "#06B6D4"};
         spAc.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, accNames));
         for (int i = 0; i < accHex.length; i++) if (accHex[i].equalsIgnoreCase(customAccent)) spAc.setSelection(i);
 
@@ -1011,34 +1356,64 @@ public class MainActivity extends Activity {
             new String[]{"Compact Cards", "Standard Cards", "Detailed Cards (With Notes)"}));
         spDen.setSelection(cardDensity);
 
-        final CheckBox cbPx = new CheckBox(this); cbPx.setText("Show Proxy on Card"); cbPx.setChecked(sp.getBoolean("show_proxy", true));
-        final CheckBox cbCk = new CheckBox(this); cbCk.setText("Show Cookie Status Badge"); cbCk.setChecked(sp.getBoolean("show_ck", true));
-        final CheckBox cbNt = new CheckBox(this); cbNt.setText("Show Notes on Detailed Card"); cbNt.setChecked(sp.getBoolean("show_note", true));
+        final Spinner spFont = new Spinner(this);
+        final String[] fLbls = {"Font: Compact (0.95x)", "Font: Normal (1.0x)", "Font: Large (1.1x)", "Font: Extra Large (1.2x)"};
+        final float[] fVals = {0.95f, 1.0f, 1.1f, 1.2f};
+        spFont.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, fLbls));
+        for (int i = 0; i < fVals.length; i++) if (Math.abs(fVals[i] - fontScale) < 0.03f) spFont.setSelection(i);
 
-        lay.addView(spTh); lay.addView(spAc); lay.addView(spDen); lay.addView(cbPx); lay.addView(cbCk); lay.addView(cbNt);
+        lay.addView(spTh); lay.addView(spAc); lay.addView(spDen); lay.addView(spFont);
         sv.addView(lay);
 
-        new AlertDialog.Builder(this).setTitle("🎨 UI & Theme Customizer Studio").setView(sv)
-            .setPositiveButton("Apply Theme", (d, w) -> {
+        new AlertDialog.Builder(this).setTitle("🎨 3D UI & Theme Studio").setView(sv)
+            .setPositiveButton("Apply", (d, w) -> {
                 themeIdx = spTh.getSelectedItemPosition();
                 customAccent = accHex[spAc.getSelectedItemPosition()];
                 cardDensity = spDen.getSelectedItemPosition();
-                sp.edit().putInt("ui_theme", themeIdx).putString("ui_accent", customAccent).putInt("ui_density", cardDensity)
-                    .putBoolean("show_proxy", cbPx.isChecked()).putBoolean("show_ck", cbCk.isChecked()).putBoolean("show_note", cbNt.isChecked()).apply();
+                fontScale = fVals[spFont.getSelectedItemPosition()];
+                sp.edit().putInt("ui_theme", themeIdx).putString("ui_accent", customAccent)
+                    .putInt("ui_density", cardDensity).putFloat("ui_font", fontScale).apply();
                 buildRootShell(); renderActiveTab();
-                Toast.makeText(this, "UI Customized ✅", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "UI Updated ✅", Toast.LENGTH_SHORT).show();
             }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void showDoctorPanel() {
+        String[] opts = {
+            "🩺 Auto-Repair Database & Recreate hotpatch.js",
+            "📝 Write Manual Bug Note to bug_report.txt",
+            "🔄 Reset 5-Account Backup Counter",
+            "📂 Show bug_report.txt Path"
+        };
+        new AlertDialog.Builder(this).setTitle("🩺 Self-Healing Doctor").setItems(opts, (d, w) -> {
+            if (w == 0) {
+                Toast.makeText(this, ProfileStore.autoRepairDatabase(this), Toast.LENGTH_LONG).show();
+                profiles = ProfileStore.loadProfiles(this); renderActiveTab();
+            } else if (w == 1) {
+                final EditText et = mkEdit("কোথায় কী সমস্যা হয়েছে বাংলায়/ইংরেজিতে লিখো...", "");
+                et.setMinLines(3);
+                new AlertDialog.Builder(this).setTitle("📝 Manual Bug Note").setView(et)
+                    .setPositiveButton("Save to bug_report.txt", (d2, w2) -> {
+                        ProfileStore.logBug(this, "USER_NOTE", et.getText().toString().trim());
+                        Toast.makeText(this, "Saved to " + AppPaths.getBugReportFile(this).getAbsolutePath(), Toast.LENGTH_LONG).show();
+                    }).setNegativeButton("Cancel", null).show();
+            } else if (w == 2) {
+                ProfileStore.resetUnsyncedExits(this); renderActiveTab();
+                Toast.makeText(this, "Counter Reset ✅", Toast.LENGTH_SHORT).show();
+            } else {
+                File f = AppPaths.getBugReportFile(this);
+                copyClip("Bug Report Path", f.getAbsolutePath());
+                new AlertDialog.Builder(this).setTitle("🐛 Bug Report Location").setMessage(f.getAbsolutePath()).setPositiveButton("OK", null).show();
+            }
+        }).show();
     }
 
     private void showBookmarkletsManager() {
         String[] items = new String[bookmarklets.length() + 1];
         items[0] = "➕ Add New Bookmarklet / JS Script";
-        for (int i = 0; i < bookmarklets.length(); i++) {
-            items[i + 1] = "🔖 " + bookmarklets.optJSONObject(i).optString("name");
-        }
+        for (int i = 0; i < bookmarklets.length(); i++) items[i + 1] = "🔖 " + bookmarklets.optJSONObject(i).optString("name");
         new AlertDialog.Builder(this).setTitle("🔖 Bookmarklet Vault").setItems(items, (d, w) -> {
-            if (w == 0) editBookmarkletDialog(-1);
-            else editBookmarkletDialog(w - 1);
+            if (w == 0) editBookmarkletDialog(-1); else editBookmarkletDialog(w - 1);
         }).show();
     }
 
@@ -1046,7 +1421,7 @@ public class MainActivity extends Activity {
         LinearLayout lay = new LinearLayout(this);
         lay.setOrientation(LinearLayout.VERTICAL); lay.setPadding(dp(16), dp(12), dp(16), dp(12));
         JSONObject cur = idx >= 0 ? bookmarklets.optJSONObject(idx) : null;
-        final EditText etN = mkEdit("Bookmarklet Name", cur != null ? cur.optString("name") : "");
+        final EditText etN = mkEdit("Name", cur != null ? cur.optString("name") : "");
         final EditText etC = mkEdit("javascript:(function(){...})();", cur != null ? cur.optString("code") : "");
         etC.setMinLines(4);
         lay.addView(etN); lay.addView(etC);
@@ -1056,15 +1431,10 @@ public class MainActivity extends Activity {
                 try {
                     JSONObject o = new JSONObject().put("name", etN.getText().toString().trim()).put("code", etC.getText().toString().trim());
                     if (idx >= 0) bookmarklets.put(idx, o); else bookmarklets.put(o);
-                    ProfileStore.saveBookmarklets(this, bookmarklets);
-                    renderActiveTab();
+                    ProfileStore.saveBookmarklets(this, bookmarklets); renderActiveTab();
                 } catch (Exception ignored) {}
             }).setNegativeButton("Cancel", null);
-        if (idx >= 0) {
-            b.setNeutralButton("Delete", (d, w) -> {
-                bookmarklets.remove(idx); ProfileStore.saveBookmarklets(this, bookmarklets); renderActiveTab();
-            });
-        }
+        if (idx >= 0) b.setNeutralButton("Delete", (d, w) -> { bookmarklets.remove(idx); ProfileStore.saveBookmarklets(this, bookmarklets); renderActiveTab(); });
         b.show();
     }
 
@@ -1088,58 +1458,34 @@ public class MainActivity extends Activity {
                         o.put("serial", ser);
                         o.put("name", "X-IMP-#" + ser);
                         o.put("folder", "Twitter All Account");
-                        o.put("device", ProfileStore.randomDeviceLabel());
-                        o.put("res", ProfileStore.randomResolution());
                         o.put("fp_mode", "native");
                         o.put("ua", ProfileStore.generateAuthenticNativeUA());
                         o.put("start_url", "https://x.com");
+                        o.put("dock_on", true);
                         o.put("x_status", "NEW");
                         if (s.contains(":")) {
                             String[] p = s.split(":");
                             o.put("x_user", p.length > 0 ? p[0] : "");
                             o.put("x_pass", p.length > 1 ? p[1] : "");
                             o.put("x_email", p.length > 2 ? p[2] : "");
-                            if (p.length > 3) o.put("cookies_header", "auth_token=" + p[3]);
+                            if (p.length > 3) { o.put("auth_token", p[3]); o.put("cookies_header", "auth_token=" + p[3]); }
                         } else if (s.contains("auth_token=")) {
                             o.put("cookies_header", s);
+                            o.put("auth_token", ProfileStore.extractAuthTokenFromHeader(s));
                         } else {
+                            o.put("auth_token", s);
                             o.put("cookies_header", "auth_token=" + s);
                         }
-                        profiles.put(o);
-                        added++;
+                        profiles.put(o); added++;
                     } catch (Exception ignored) {}
                 }
-                ProfileStore.saveProfiles(this, profiles);
-                activeTab = 0; renderActiveTab();
+                ProfileStore.saveProfiles(this, profiles); activeTab = 0; renderActiveTab();
                 Toast.makeText(this, added + "টি প্রোফাইল ইমপোর্ট হয়েছে ✅", Toast.LENGTH_LONG).show();
             }).setNegativeButton("Cancel", null).show();
     }
 
-    private void showDoctorPanel() {
-        String[] opts = {
-            "🩺 Auto-Repair Database & Fingerprints",
-            "🔄 Reset 5-Account Backup Counter",
-            "🐛 Export Crash & Bug Log to Downloads"
-        };
-        new AlertDialog.Builder(this).setTitle("🩺 Self-Healing Doctor").setItems(opts, (d, w) -> {
-            if (w == 0) {
-                Toast.makeText(this, ProfileStore.autoRepairDatabase(this), Toast.LENGTH_LONG).show();
-                profiles = ProfileStore.loadProfiles(this); renderActiveTab();
-            } else if (w == 1) {
-                ProfileStore.resetUnsyncedExits(this);
-                renderActiveTab();
-                Toast.makeText(this, "Counter Reset ✅", Toast.LENGTH_SHORT).show();
-            } else {
-                try {
-                    File f = ProfileStore.exportBugReportToDownloads(this);
-                    Toast.makeText(this, "Saved: " + f.getAbsolutePath(), Toast.LENGTH_LONG).show();
-                } catch (Exception e) { Toast.makeText(this, "Err: " + e.getMessage(), Toast.LENGTH_SHORT).show(); }
-            }
-        }).show();
-    }
-
     private void showQuickPowerMenu() {
-        String[] opts = {"⚡ Bulk Create Profiles", "☑️ Enter Multi-Select Bulk Edit", "🔍 4-API X Live Check All", "✨ Organize Serials"};
+        String[] opts = {"⚡ Bulk Create Profiles", "☑️ Enter Multi-Select Bulk Edit", "🔍 4-API X Live Check All", "✨ Organize Serials (Running First)"};
         new AlertDialog.Builder(this).setTitle("Quick Power Tools").setItems(opts, (d, w) -> {
             if (w == 0) showBulkCreateDialog(10);
             else if (w == 1) { selectMode = true; buildRootShell(); renderActiveTab(); }
@@ -1172,15 +1518,12 @@ public class MainActivity extends Activity {
                 o.put("serial", ser);
                 o.put("name", (folder.toLowerCase().contains("face") ? "FB-" : "X-ID-#") + ser);
                 o.put("folder", folder);
-                o.put("device", ProfileStore.randomDeviceLabel());
-                o.put("res", ProfileStore.randomResolution());
                 o.put("fp_mode", "native");
                 o.put("ua", ProfileStore.generateAuthenticNativeUA());
                 o.put("proxy", proxyLines.length > 0 ? proxyLines[i % proxyLines.length].trim() : "");
-                o.put("webrtc_block", webrtcBlock);
-                o.put("dock_on", true);
-                o.put("start_url", folder.toLowerCase().contains("face") ? "https://m.facebook.com" : "https://x.com");
-                o.put("x_user", ""); o.put("x_email", ""); o.put("x_pass", ""); o.put("dob", ""); o.put("note", ""); o.put("tag", "");
+                o.put("dock_on", sp.getBoolean("global_dock_on", true));
+                o.put("start_url", folder.toLowerCase().contains("face") ? "https://m.facebook.com" : sp.getString("global_start_url", "https://x.com"));
+                o.put("x_user", ""); o.put("x_email", ""); o.put("x_pass", ""); o.put("dob", ""); o.put("auth_token", ""); o.put("note", ""); o.put("tag", "");
                 o.put("cookies_header", ""); o.put("cookies_json", "[]"); o.put("x_status", "NEW");
                 profiles.put(o);
             }
@@ -1213,52 +1556,20 @@ public class MainActivity extends Activity {
             }).setNegativeButton("Cancel", null).show();
     }
 
-    private void showProfileVaultDialog(final int idx) {
-        try {
-            final JSONObject p = profiles.getJSONObject(idx);
-            ScrollView sv = new ScrollView(this);
-            LinearLayout lay = new LinearLayout(this);
-            lay.setOrientation(LinearLayout.VERTICAL); lay.setPadding(dp(16), dp(12), dp(16), dp(12));
-            final String hdr = p.optString("cookies_header", "");
-            final String jsn = p.optString("cookies_json", "[]");
-
-            Button b1 = new Button(this); b1.setText("📋 Copy Header String (Google Sheets)");
-            b1.setOnClickListener(v -> { ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("hdr", hdr)); Toast.makeText(this, "Copied ✅", Toast.LENGTH_SHORT).show(); });
-            Button b2 = new Button(this); b2.setText("🍪 Copy Pure JSON");
-            b2.setOnClickListener(v -> { ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("json", jsn)); Toast.makeText(this, "Copied ✅", Toast.LENGTH_SHORT).show(); });
-            final EditText etCk = mkEdit("Cookies", hdr.isEmpty() ? jsn : hdr); etCk.setMinLines(4);
-
-            lay.addView(b1); lay.addView(b2); lay.addView(etCk);
-            sv.addView(lay);
-            new AlertDialog.Builder(this).setTitle("Cookie Vault: " + p.optString("name")).setView(sv)
-                .setPositiveButton("Save", (d, w) -> {
-                    try {
-                        String val = etCk.getText().toString().trim();
-                        if (val.startsWith("[")) p.put("cookies_json", val); else p.put("cookies_header", val);
-                        profiles.put(idx, p); ProfileStore.saveProfiles(this, profiles); renderActiveTab();
-                    } catch (Exception ignored) {}
-                }).setNegativeButton("Close", null).show();
-        } catch (Exception ignored) {}
-    }
-
     private void showEngineSettings() {
         ScrollView sv = new ScrollView(this);
         LinearLayout lay = new LinearLayout(this);
         lay.setOrientation(LinearLayout.VERTICAL); lay.setPadding(dp(16), dp(12), dp(16), dp(12));
-
-        final EditText etLim = mkEdit("Backup Warning After X Accounts (Default 5)", String.valueOf(sp.getInt("backup_guard_limit", 5)));
+        final EditText etLim = mkEdit("Backup Warning Limit (Default 5)", String.valueOf(sp.getInt("backup_guard_limit", 5)));
         etLim.setInputType(InputType.TYPE_CLASS_NUMBER);
         final EditText etFb = mkEdit("Firebase Realtime DB URL", sp.getString("fb_url", ""));
         final EditText etSec = mkEdit("Firebase Secret (Optional)", sp.getString("fb_secret", ""));
         final EditText etUsr = mkEdit("Workspace User ID", sp.getString("workspace_user", "rafi_admin"));
         final EditText etGem = mkEdit("Gemini API Key (Optional)", sp.getString("gemini_key", ""));
-        final EditText etHot = mkEdit("Remote Hot-Patch JS URL (Self-Heal)", sp.getString("hot_patch_url", ""));
-        final CheckBox cbAnim = new CheckBox(this); cbAnim.setText("Smooth Low-RAM Mode (Reduce X Animations)"); cbAnim.setChecked(sp.getBoolean("reduce_motion", true));
-
-        lay.addView(etLim); lay.addView(etFb); lay.addView(etSec); lay.addView(etUsr); lay.addView(etGem); lay.addView(etHot); lay.addView(cbAnim);
+        lay.addView(etLim); lay.addView(etFb); lay.addView(etSec); lay.addView(etUsr); lay.addView(etGem);
         sv.addView(lay);
 
-        new AlertDialog.Builder(this).setTitle("⚡ Engine, Backup Guard & AI Settings").setView(sv)
+        new AlertDialog.Builder(this).setTitle("⚡ Backup Guard, Firebase & AI").setView(sv)
             .setPositiveButton("Save", (d, w) -> {
                 int lim = 5;
                 try { lim = Math.max(1, Math.min(50, Integer.parseInt(etLim.getText().toString().trim()))); } catch (Exception ignored) {}
@@ -1266,11 +1577,9 @@ public class MainActivity extends Activity {
                     .putString("fb_url", etFb.getText().toString().trim())
                     .putString("fb_secret", etSec.getText().toString().trim())
                     .putString("workspace_user", etUsr.getText().toString().trim())
-                    .putString("gemini_key", etGem.getText().toString().trim())
-                    .putString("hot_patch_url", etHot.getText().toString().trim())
-                    .putBoolean("reduce_motion", cbAnim.isChecked()).apply();
+                    .putString("gemini_key", etGem.getText().toString().trim()).apply();
                 renderActiveTab();
-                Toast.makeText(this, "Settings Saved ✅", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Saved ✅", Toast.LENGTH_SHORT).show();
             }).setNegativeButton("Cancel", null).show();
     }
 

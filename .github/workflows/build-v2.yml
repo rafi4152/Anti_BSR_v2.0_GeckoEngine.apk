@@ -1,4 +1,4 @@
-name: Build Anti BSR v2.0 Final Ultra (Universal GeckoView)
+name: Build Anti BSR v2.0 Pro (90MB ARM64 GeckoView)
 
 on:
   push:
@@ -32,25 +32,25 @@ jobs:
           echo "GECKO_VER=$GECKO_VER" >> $GITHUB_ENV
           echo "Resolved GeckoView Version: $GECKO_VER"
 
-      - name: Build Universal Debug APK
+      - name: Build 90MB ARM64 Debug APK
         run: gradle assembleDebug --no-daemon --stacktrace
 
-      - name: Prepare Universal Output APK
+      - name: Prepare Output APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Anti_BSR_v2.0_Final_Ultra_Universal.apk
-          ls -lh Anti_BSR_v2.0_Final_Ultra_Universal.apk
+          cp app/build/outputs/apk/debug/app-debug.apk Anti_BSR_v2.0_Pro_ARM64.apk
+          ls -lh Anti_BSR_v2.0_Pro_ARM64.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Anti_BSR_v2.0_Final_Ultra_APK
-          path: Anti_BSR_v2.0_Final_Ultra_Universal.apk
+          name: Anti_BSR_v2.0_Pro_ARM64_APK
+          path: Anti_BSR_v2.0_Pro_ARM64.apk
 
       - name: Publish APK to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "v2.0-ultra-b${{ github.run_number }}" Anti_BSR_v2.0_Final_Ultra_Universal.apk \
-            --title "Anti BSR v2.0 Final Ultra (Build #${{ github.run_number }})" \
-            --notes "Universal GeckoView 134.x • Strict Per-Profile Cookie Isolation • 0-Masking Native Mode • 5-Account Backup Guard • Multi-Select Bulk Edit • Draggable V2/AI/Identity Dock • Auto .xpi Extensions" \
+          gh release create "v2.0-pro-b${{ github.run_number }}" Anti_BSR_v2.0_Pro_ARM64.apk \
+            --title "Anti BSR v2.0 Pro (~90MB ARM64 Build #${{ github.run_number }})" \
+            --notes "90MB ARM64 GeckoView 134.x • GoLogin-Style Multi-Running Sessions (OPEN + Red Stop) • Strict Per-Profile Cookies • Quick-Copy Card Chips • Master Global Stealth • Instant Local hotpatch.js • Pull-to-Refresh • 5-Account Backup Guard" \
             --latest

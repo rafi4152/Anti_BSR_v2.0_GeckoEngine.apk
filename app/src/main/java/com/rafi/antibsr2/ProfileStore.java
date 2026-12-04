@@ -3,7 +3,6 @@ package com.rafi.antibsr2;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
-import android.os.Environment;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -34,22 +33,14 @@ public class ProfileStore {
 
     private static final String[] MODELS = {
         "Pixel 9 Pro", "Pixel 8 Pro", "SM-S928B (S24 Ultra)", "SM-A556E (A55)",
-        "RMX3840 (Realme)", "CPH2581 (OnePlus)", "23116PN5BC (Xiaomi 14)"
+        "RMX3840 (Realme)", "CPH2581 (OnePlus)", "Xiaomi 14 Pro"
     };
     private static final String[] RES = {"360x800", "384x854", "393x873", "412x915"};
 
     public static File getInternalRoot(Context ctx) {
-        File dir = new File(ctx.getFilesDir(), "antibsr_v2_data");
+        File dir = new File(ctx.getFilesDir(), "antibsr_pro2_db");
         if (!dir.exists()) dir.mkdirs();
-        new File(dir, "profiles").mkdirs();
-        new File(dir, "logs").mkdirs();
         return dir;
-    }
-
-    public static File getExportDir() {
-        File d = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AntiBSR_v2_Exports");
-        if (!d.exists()) d.mkdirs();
-        return d;
     }
 
     public static String bdTime() {
@@ -58,7 +49,12 @@ public class ProfileStore {
         return sdf.format(new Date());
     }
 
-    // Authentic GeckoView 134 UA matching REAL device Android version -> Prevents BrowserScan "Masking detected"!
+    public static String bdTimeShort() {
+        SimpleDateFormat sdf = new SimpleDateFormat("hh:mm a", Locale.US);
+        sdf.setTimeZone(TimeZone.getTimeZone("Asia/Dhaka"));
+        return sdf.format(new Date());
+    }
+
     public static String generateAuthenticNativeUA() {
         String realAnd = Build.VERSION.RELEASE != null ? Build.VERSION.RELEASE : "14";
         return "Mozilla/5.0 (Android " + realAnd + "; Mobile; rv:134.0) Gecko/134.0 Firefox/134.0";
@@ -78,28 +74,11 @@ public class ProfileStore {
 
     public static void logBug(Context ctx, String tag, String msg) {
         try {
-            File f = new File(new File(getInternalRoot(ctx), "logs"), "bug_report.txt");
+            File f = AppPaths.getBugReportFile(ctx);
             FileOutputStream fos = new FileOutputStream(f, true);
             fos.write(("[" + bdTime() + "] [" + tag + "] " + msg + "\n").getBytes("UTF-8"));
             fos.close();
         } catch (Exception ignored) {}
-    }
-
-    public static File exportBugReportToDownloads(Context ctx) throws Exception {
-        File src = new File(new File(getInternalRoot(ctx), "logs"), "bug_report.txt");
-        File out = new File(getExportDir(), "AntiBSR_BugReport_" + System.currentTimeMillis() + ".txt");
-        FileOutputStream fos = new FileOutputStream(out);
-        if (src.exists()) {
-            FileInputStream fis = new FileInputStream(src);
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = fis.read(buf)) > 0) fos.write(buf, 0, n);
-            fis.close();
-        } else {
-            fos.write(("[" + bdTime() + "] Zero crashes logged.\n").getBytes("UTF-8"));
-        }
-        fos.close();
-        return out;
     }
 
     public static JSONArray loadArray(File f) {
@@ -122,57 +101,69 @@ public class ProfileStore {
         } catch (Exception ignored) {}
     }
 
-    public static JSONArray loadProfiles(Context ctx) {
-        return loadArray(new File(new File(getInternalRoot(ctx), "profiles"), "profiles.json"));
-    }
+    public static JSONArray loadProfiles(Context ctx) { return loadArray(new File(getInternalRoot(ctx), "profiles.json")); }
+    public static void saveProfiles(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "profiles.json"), arr); }
 
-    public static void saveProfiles(Context ctx, JSONArray arr) {
-        saveArray(new File(new File(getInternalRoot(ctx), "profiles"), "profiles.json"), arr);
-    }
+    public static JSONArray loadProxies(Context ctx) { return loadArray(new File(getInternalRoot(ctx), "proxies.json")); }
+    public static void saveProxies(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "proxies.json"), arr); }
 
-    public static JSONArray loadProxies(Context ctx) {
-        return loadArray(new File(new File(getInternalRoot(ctx), "profiles"), "proxies.json"));
-    }
-
-    public static void saveProxies(Context ctx, JSONArray arr) {
-        saveArray(new File(new File(getInternalRoot(ctx), "profiles"), "proxies.json"), arr);
-    }
-
-    public static JSONArray loadBookmarklets(Context ctx) {
-        File f = new File(new File(getInternalRoot(ctx), "profiles"), "bookmarklets.json");
+    public static JSONArray loadBookmarks(Context ctx) {
+        File f = new File(getInternalRoot(ctx), "bookmarks.json");
         JSONArray arr = loadArray(f);
         if (arr.length() == 0) {
             try {
-                arr.put(new JSONObject().put("name", "Scroll Bottom Fast").put("code", "window.scrollTo(0, document.body.scrollHeight);"));
-                arr.put(new JSONObject().put("name", "Copy Current URL").put("code", "navigator.clipboard.writeText(location.href);alert('Copied: '+location.href);"));
-                arr.put(new JSONObject().put("name", "Show Page Cookies").put("code", "alert(document.cookie || 'HttpOnly protected - use Cookie button');"));
+                arr.put(new JSONObject().put("title", "X (Twitter) Home").put("url", "https://x.com/home"));
+                arr.put(new JSONObject().put("title", "BrowserScan Test").put("url", "https://www.browserscan.net/"));
+                arr.put(new JSONObject().put("title", "Pixelscan Test").put("url", "https://pixelscan.net/"));
+                arr.put(new JSONObject().put("title", "Whoer IP Check").put("url", "https://whoer.net/"));
                 saveArray(f, arr);
             } catch (Exception ignored) {}
         }
         return arr;
     }
+    public static void saveBookmarks(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "bookmarks.json"), arr); }
 
-    public static void saveBookmarklets(Context ctx, JSONArray arr) {
-        saveArray(new File(new File(getInternalRoot(ctx), "profiles"), "bookmarklets.json"), arr);
+    public static JSONArray loadHistory(Context ctx) { return loadArray(new File(getInternalRoot(ctx), "history.json")); }
+    public static void addHistory(Context ctx, String title, String url) {
+        if (url == null || !url.startsWith("http")) return;
+        try {
+            JSONArray arr = loadHistory(ctx);
+            JSONArray next = new JSONArray();
+            next.put(new JSONObject().put("title", title == null || title.isEmpty() ? url : title).put("url", url).put("time", bdTimeShort()));
+            for (int i = 0; i < Math.min(arr.length(), 49); i++) next.put(arr.get(i));
+            saveArray(new File(getInternalRoot(ctx), "history.json"), next);
+        } catch (Exception ignored) {}
     }
 
-    public static JSONArray loadTrash(Context ctx) {
-        return loadArray(new File(new File(getInternalRoot(ctx), "profiles"), "trash.json"));
+    public static JSONArray loadBookmarklets(Context ctx) {
+        File f = new File(getInternalRoot(ctx), "bookmarklets.json");
+        JSONArray arr = loadArray(f);
+        if (arr.length() == 0) {
+            try {
+                arr.put(new JSONObject().put("name", "Scroll Bottom Fast").put("code", "window.scrollTo(0, document.body.scrollHeight);"));
+                arr.put(new JSONObject().put("name", "Copy Current URL").put("code", "navigator.clipboard.writeText(location.href);alert('Copied: '+location.href);"));
+                saveArray(f, arr);
+            } catch (Exception ignored) {}
+        }
+        return arr;
     }
+    public static void saveBookmarklets(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "bookmarklets.json"), arr); }
 
-    public static void saveTrash(Context ctx, JSONArray arr) {
-        saveArray(new File(new File(getInternalRoot(ctx), "profiles"), "trash.json"), arr);
-    }
+    public static JSONArray loadTrash(Context ctx) { return loadArray(new File(getInternalRoot(ctx), "trash.json")); }
+    public static void saveTrash(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "trash.json"), arr); }
 
-    public static void updateProfileById(Context ctx, String id, String key, String val, String status) {
-        if (id == null || id.isEmpty()) return;
+    public static void updateProfileFields(Context ctx, String id, JSONObject updates) {
+        if (id == null || id.isEmpty() || updates == null) return;
         try {
             JSONArray arr = loadProfiles(ctx);
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
                 if (id.equals(o.optString("id"))) {
-                    o.put(key, val);
-                    if (status != null) o.put("x_status", status);
+                    java.util.Iterator<String> it = updates.keys();
+                    while (it.hasNext()) {
+                        String k = it.next();
+                        o.put(k, updates.get(k));
+                    }
                     arr.put(i, o);
                     saveProfiles(ctx, arr);
                     return;
@@ -181,7 +172,23 @@ public class ProfileStore {
         } catch (Exception ignored) {}
     }
 
-    // 5-Account Exit Backup Guard Tracking
+    public static void updateProfileById(Context ctx, String id, String key, String val, String status) {
+        try {
+            JSONObject u = new JSONObject().put(key, val);
+            if (status != null) u.put("x_status", status);
+            updateProfileFields(ctx, id, u);
+        } catch (Exception ignored) {}
+    }
+
+    public static String extractAuthTokenFromHeader(String hdr) {
+        if (hdr == null) return "";
+        for (String p : hdr.split(";")) {
+            String t = p.trim();
+            if (t.startsWith("auth_token=")) return t.substring(11).trim();
+        }
+        return "";
+    }
+
     public static void recordProfileExit(Context ctx, String profileId) {
         SharedPreferences sp = ctx.getSharedPreferences("ABSR_V2", Context.MODE_PRIVATE);
         int cnt = sp.getInt("unsynced_exits", 0) + 1;
@@ -204,15 +211,11 @@ public class ProfileStore {
         int max = 0;
         for (int i = 0; i < profiles.length(); i++) {
             JSONObject o = profiles.optJSONObject(i);
-            if (o != null && folder.equals(o.optString("folder", "Twitter All Account"))) {
-                max = Math.max(max, o.optInt("serial", 0));
-            }
+            if (o != null && folder.equals(o.optString("folder", "Twitter All Account"))) max = Math.max(max, o.optInt("serial", 0));
         }
         for (int i = 0; i < trash.length(); i++) {
             JSONObject o = trash.optJSONObject(i);
-            if (o != null && folder.equals(o.optString("folder", "Twitter All Account"))) {
-                max = Math.max(max, o.optInt("serial", 0));
-            }
+            if (o != null && folder.equals(o.optString("folder", "Twitter All Account"))) max = Math.max(max, o.optInt("serial", 0));
         }
         return max + 1;
     }
@@ -228,6 +231,9 @@ public class ProfileStore {
         }
         Collections.sort(inF, new Comparator<JSONObject>() {
             @Override public int compare(JSONObject a, JSONObject b) {
+                boolean ra = SessionManager.isRunning(a.optString("id"));
+                boolean rb = SessionManager.isRunning(b.optString("id"));
+                if (ra != rb) return ra ? -1 : 1;
                 boolean pa = a.optBoolean("pinned", false);
                 boolean pb = b.optBoolean("pinned", false);
                 if (pa != pb) return pa ? -1 : 1;
@@ -246,19 +252,39 @@ public class ProfileStore {
         return res;
     }
 
+    // Master Global Settings -> Apply to ALL profiles in 1 click!
+    public static int applyMasterGlobalToAll(Context ctx, String fpMode, boolean dockOn, String startUrl, boolean desktop) {
+        JSONArray arr = loadProfiles(ctx);
+        for (int i = 0; i < arr.length(); i++) {
+            try {
+                JSONObject o = arr.getJSONObject(i);
+                o.put("fp_mode", fpMode);
+                if ("native".equals(fpMode)) o.put("ua", generateAuthenticNativeUA());
+                o.put("dock_on", dockOn);
+                if (startUrl != null && !startUrl.isEmpty()) o.put("start_url", startUrl);
+                o.put("desktop", desktop);
+                arr.put(i, o);
+            } catch (Exception ignored) {}
+        }
+        saveProfiles(ctx, arr);
+        return arr.length();
+    }
+
     public static File exportProfilesCsv(Context ctx, List<JSONObject> list) throws Exception {
-        File out = new File(getExportDir(), "AntiBSR_Sheets_Export_" + System.currentTimeMillis() + ".csv");
+        File out = new File(AppPaths.getBackupDir(ctx), "AntiBSR_Sheets_" + System.currentTimeMillis() + ".csv");
         StringBuilder sb = new StringBuilder();
-        sb.append("Name,Folder,Tag,Status,Username,Email,Password,DOB,Proxy,CookiesHeader,Notes\n");
+        sb.append("Name,Folder,Tag,Status,Username,Password,Email,DOB,AuthToken,Proxy,CookiesHeader,Notes\n");
         for (JSONObject o : list) {
+            String tok = o.optString("auth_token", extractAuthTokenFromHeader(o.optString("cookies_header")));
             sb.append(csvEsc(o.optString("name"))).append(",")
               .append(csvEsc(o.optString("folder"))).append(",")
               .append(csvEsc(o.optString("tag"))).append(",")
               .append(csvEsc(o.optString("x_status"))).append(",")
               .append(csvEsc(o.optString("x_user"))).append(",")
-              .append(csvEsc(o.optString("x_email"))).append(",")
               .append(csvEsc(o.optString("x_pass"))).append(",")
+              .append(csvEsc(o.optString("x_email"))).append(",")
               .append(csvEsc(o.optString("dob"))).append(",")
+              .append(csvEsc(tok)).append(",")
               .append(csvEsc(o.optString("proxy"))).append(",")
               .append(csvEsc(o.optString("cookies_header"))).append(",")
               .append(csvEsc(o.optString("note"))).append("\n");
@@ -278,10 +304,10 @@ public class ProfileStore {
         SharedPreferences sp = ctx.getSharedPreferences("ABSR_V2", Context.MODE_PRIVATE);
         String dbUrl = sp.getString("fb_url", "").trim();
         String secret = sp.getString("fb_secret", "").trim();
-        String user = sp.getString("workspace_user", "admin").replaceAll("[^a-zA-Z0-9_]", "_");
+        String user = sp.getString("workspace_user", "rafi_admin").replaceAll("[^a-zA-Z0-9_]", "_");
         if (dbUrl.isEmpty()) throw new Exception("আগে Settings থেকে Firebase URL সেট করো!");
         if (dbUrl.endsWith("/")) dbUrl = dbUrl.substring(0, dbUrl.length() - 1);
-        String endpoint = dbUrl + "/antibsr_v2/" + user + "/profiles.json" + (secret.isEmpty() ? "" : "?auth=" + secret);
+        String endpoint = dbUrl + "/antibsr_pro2/" + user + "/profiles.json" + (secret.isEmpty() ? "" : "?auth=" + secret);
 
         HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
         conn.setConnectTimeout(10000); conn.setReadTimeout(10000);
@@ -313,7 +339,7 @@ public class ProfileStore {
 
     public static File createFullZipBackup(Context ctx) throws Exception {
         File src = getInternalRoot(ctx);
-        File out = new File(getExportDir(), "AntiBSR_Backup_" + System.currentTimeMillis() + ".zip");
+        File out = new File(AppPaths.getBackupDir(ctx), "AntiBSR_Backup_" + System.currentTimeMillis() + ".zip");
         ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(out)));
         zipRec(src, src, zos);
         zos.close();
@@ -365,10 +391,15 @@ public class ProfileStore {
                 if (o.optString("id").isEmpty()) { o.put("id", "P_FIX_" + System.currentTimeMillis() + "_" + i); fixed++; }
                 if (o.optString("ua").isEmpty()) { o.put("ua", generateAuthenticNativeUA()); fixed++; }
                 if (o.optString("fp_mode").isEmpty()) { o.put("fp_mode", "native"); fixed++; }
+                if (o.optString("auth_token").isEmpty()) {
+                    String tok = extractAuthTokenFromHeader(o.optString("cookies_header"));
+                    if (!tok.isEmpty()) { o.put("auth_token", tok); fixed++; }
+                }
                 arr.put(i, o);
             }
             saveProfiles(ctx, arr);
-            return "Doctor Auto-Repair সম্পন্ন ✅ (প্রোফাইল: " + arr.length() + ", ফিক্সড ফিল্ড: " + fixed + ")";
+            AppPaths.getHotPatchFile(ctx); // Ensure hotpatch.js exists cleanly
+            return "Doctor Auto-Repair সম্পন্ন ✅ (প্রোফাইল: " + arr.length() + ", ফিক্সড: " + fixed + ")";
         } catch (Exception e) {
             return "Repair Err: " + e.getMessage();
         }

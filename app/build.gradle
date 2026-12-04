@@ -9,11 +9,16 @@ android {
     compileSdk 35
 
     defaultConfig {
-        applicationId "com.rafi.antibsr2"
+        applicationId "com.rafi.antibsr.pro2"
         minSdk 24
         targetSdk 34
-        versionCode 26
+        versionCode 30
         versionName "2.0"
+
+        // ~90 MB Optimized Build for 64-bit ARM Android phones (Realme C55 / Note 50 / Modern Android)
+        ndk {
+            abiFilters "arm64-v8a"
+        }
     }
 
     buildTypes {

@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
-  "name": "AntiBSR Ultra Engine Core",
-  "version": "2.0.5",
-  "description": "Strict Per-Profile Cookie Isolation, Proxy Routing, Draggable V2/AI/Identity Dock & Bookmarklet Runner",
+  "name": "AntiBSR v2.0 Pro Engine Core",
+  "version": "2.0.9",
+  "description": "Strict Per-Profile Cookie Isolation, Built-in AdBlock, Proxy Router & Self-Healing HotPatch Runner",
   "browser_specific_settings": {
     "gecko": {
       "id": "antibsr@rafi.pro"
@@ -15,6 +15,7 @@
     "proxy",
     "storage",
     "webRequest",
+    "webRequestBlocking",
     "nativeMessaging",
     "geckoViewAddons"
   ],

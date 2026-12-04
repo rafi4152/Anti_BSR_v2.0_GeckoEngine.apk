@@ -1,9 +1,15 @@
 let port = null;
-let activeProxy = null;
+let profileConfigs = {}; // profileId -> { proxy, dockEnabled, ... }
 let activeProfileId = "";
-let dockConfig = { enabled: true, scale: 1.0, opacity: 0.95, hotPatchUrl: "" };
-let bookmarklets = [];
+let adBlockEnabled = true;
+let forceDarkEnabled = false;
 let sniffedVideos = [];
+
+const AD_DOMAINS = [
+  "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+  "adnxs.com", "taboola.com", "outbrain.com", "popads.net",
+  "propellerads.com", "exoclick.com", "juicyads.com", "mc.yandex.ru"
+];
 
 function connectNative() {
   try {
@@ -14,50 +20,53 @@ function connectNative() {
 
         if (msg.cmd === "SET_CONFIG") {
           activeProfileId = msg.profileId || "";
-          activeProxy = parseProxyString(msg.proxy || "");
-          dockConfig = {
-            enabled: msg.dockEnabled !== false,
-            scale: msg.dockScale || 1.0,
-            opacity: msg.dockOpacity || 0.95,
-            hotPatchUrl: msg.hotPatchUrl || ""
+          adBlockEnabled = msg.adBlock !== false;
+          forceDarkEnabled = !!msg.forceDark;
+          const pObj = parseProxyString(msg.proxy || "");
+          profileConfigs[activeProfileId] = {
+            proxy: pObj,
+            dockEnabled: msg.dockEnabled !== false,
+            forceDark: forceDarkEnabled
           };
-          bookmarklets = Array.isArray(msg.bookmarklets) ? msg.bookmarklets : [];
           await browser.storage.local.set({
+            activeProfileId: activeProfileId,
             geminiKey: msg.geminiKey || "",
-            dockConfig: dockConfig,
-            bookmarklets: bookmarklets,
-            profileId: activeProfileId
+            dockEnabled: msg.dockEnabled !== false,
+            forceDark: forceDarkEnabled,
+            bookmarklets: Array.isArray(msg.bookmarklets) ? msg.bookmarklets : [],
+            hotPatchCode: msg.hotPatchCode || ""
           });
           sendNative({ type: "CONFIG_OK", profileId: activeProfileId });
         }
 
         if (msg.cmd === "EXPORT_COOKIES") {
-          const scope = msg.scope || "x"; // "x" or "current"
+          const scope = msg.scope || "x";
+          const targetPid = msg.profileId || activeProfileId;
           const tabs = await browser.tabs.query({ active: true }).catch(() => []);
           const activeTab = tabs[0] || null;
           const storeId = activeTab && activeTab.cookieStoreId ? activeTab.cookieStoreId : null;
           const map = new Map();
 
-          // LAYER 1: Strictly query ONLY this profile's isolated cookieStoreId!
           if (storeId) {
             if (scope === "current" && activeTab && activeTab.url && activeTab.url.startsWith("http")) {
-              const curList = await browser.cookies.getAll({ url: activeTab.url, storeId: storeId }).catch(() => []);
-              for (const c of curList) map.set(c.name + "|" + c.domain, c);
+              const cur = await browser.cookies.getAll({ url: activeTab.url, storeId }).catch(() => []);
+              for (const c of cur) map.set(c.name + "|" + c.domain, c);
             } else {
-              const c1 = await browser.cookies.getAll({ domain: "x.com", storeId: storeId }).catch(() => []);
-              const c2 = await browser.cookies.getAll({ domain: "twitter.com", storeId: storeId }).catch(() => []);
+              const c1 = await browser.cookies.getAll({ domain: "x.com", storeId }).catch(() => []);
+              const c2 = await browser.cookies.getAll({ domain: "twitter.com", storeId }).catch(() => []);
               for (const c of [...c2, ...c1]) map.set(c.name + "|" + c.domain, c);
             }
-          }
-
-          // LAYER 2 Fallback: Only if storeId was null (never leak other containers!)
-          if (map.size === 0 && !storeId && activeTab && activeTab.url && activeTab.url.startsWith("http")) {
+          } else if (activeTab && activeTab.url && activeTab.url.startsWith("http")) {
             const fb = await browser.cookies.getAll({ url: activeTab.url }).catch(() => []);
             for (const c of fb) map.set(c.name + "|" + c.domain, c);
           }
 
           const list = Array.from(map.values());
           const headerStr = list.map(c => c.name + "=" + c.value).join("; ");
+          let authTok = "";
+          for (const c of list) {
+            if (c.name === "auth_token" && c.value) { authTok = c.value; break; }
+          }
           const jsonList = list.map(c => ({
             domain: c.domain,
             expirationDate: c.expirationDate || Math.floor(Date.now() / 1000) + 31536000,
@@ -76,8 +85,9 @@ function connectNative() {
 
           sendNative({
             type: "COOKIES_EXPORTED",
-            profileId: activeProfileId,
+            profileId: targetPid,
             storeId: storeId || "default",
+            authToken: authTok,
             header: headerStr,
             json: JSON.stringify(jsonList, null, 2),
             netscape: netscape,
@@ -87,6 +97,7 @@ function connectNative() {
 
         if (msg.cmd === "IMPORT_COOKIES") {
           const raw = (msg.data || "").trim();
+          const targetPid = msg.profileId || activeProfileId;
           const tabs = await browser.tabs.query({ active: true }).catch(() => []);
           const targetStore = (tabs[0] && tabs[0].cookieStoreId) ? tabs[0].cookieStoreId : undefined;
           let imported = 0;
@@ -114,7 +125,6 @@ function connectNative() {
               imported++;
             }
           } else if (raw.includes("\t") && raw.includes("\n")) {
-            // Netscape format support
             for (const line of raw.split("\n")) {
               const t = line.trim();
               if (!t || t.startsWith("#")) continue;
@@ -125,7 +135,6 @@ function connectNative() {
               }
             }
           } else if (!raw.includes("=") && raw.length >= 30 && /^[a-f0-9]+$/i.test(raw)) {
-            // Raw single auth_token paste!
             await setOne("auth_token", raw, ".x.com", "/", true);
             imported++;
           } else {
@@ -140,33 +149,21 @@ function connectNative() {
               }
             }
           }
-          sendNative({ type: "COOKIES_IMPORTED", profileId: activeProfileId, count: imported });
+          sendNative({ type: "COOKIES_IMPORTED", profileId: targetPid, count: imported });
         }
 
         if (msg.cmd === "RUN_CUSTOM_JS") {
           const tabs = await browser.tabs.query({ active: true }).catch(() => []);
           if (tabs[0] && msg.code) {
             let code = msg.code.trim();
-            if (code.startsWith("javascript:")) {
-              code = decodeURIComponent(code.slice(11));
-            }
-            await browser.tabs.executeScript(tabs[0].id, { code: code }).catch((e) => {
-              sendNative({ type: "EXT_ERROR", error: "JS Exec: " + String(e) });
+            if (code.startsWith("javascript:")) code = decodeURIComponent(code.slice(11));
+            await browser.tabs.executeScript(tabs[0].id, { code }).catch(e => {
+              sendNative({ type: "EXT_ERROR", profileId: activeProfileId, error: "JS Exec: " + String(e) });
             });
           }
         }
-
-        if (msg.cmd === "PING_HEALTH") {
-          const tabs = await browser.tabs.query({ active: true }).catch(() => []);
-          sendNative({
-            type: "HEALTH_OK",
-            profileId: activeProfileId,
-            storeId: tabs[0] ? (tabs[0].cookieStoreId || "default") : "none",
-            proxyActive: !!activeProxy
-          });
-        }
       } catch (e) {
-        sendNative({ type: "EXT_ERROR", error: String(e) });
+        sendNative({ type: "EXT_ERROR", profileId: activeProfileId, error: String(e) });
       }
     });
     port.onDisconnect.addListener(() => {
@@ -192,7 +189,6 @@ function parseProxyString(str) {
   else if (clean.startsWith("http://")) { type = "http"; clean = clean.slice(7); }
   else if (clean.startsWith("https://")) { type = "https"; clean = clean.slice(8); }
 
-  // Support user:pass@host:port format too
   if (clean.includes("@")) {
     const [auth, hp] = clean.split("@");
     const [u, pw] = auth.split(":");
@@ -204,11 +200,8 @@ function parseProxyString(str) {
   const parts = clean.split(":");
   if (parts.length >= 2) {
     return {
-      type: type,
-      host: parts[0],
-      port: parseInt(parts[1], 10),
-      username: parts[2] || undefined,
-      password: parts[3] || undefined,
+      type, host: parts[0], port: parseInt(parts[1], 10),
+      username: parts[2] || undefined, password: parts[3] || undefined,
       proxyDNS: type === "socks"
     };
   }
@@ -216,23 +209,29 @@ function parseProxyString(str) {
 }
 
 browser.proxy.onRequest.addListener(() => {
-  return activeProxy ? activeProxy : { type: "direct" };
+  const cfg = profileConfigs[activeProfileId];
+  return (cfg && cfg.proxy) ? cfg.proxy : { type: "direct" };
 }, { urls: ["<all_urls>"] });
 
 browser.webRequest.onBeforeRequest.addListener((details) => {
-  const u = details.url || "";
-  if (/\.(mp4|m3u8)(\?|$)/i.test(u) || u.includes("video.twimg.com")) {
-    if (!sniffedVideos.includes(u)) {
-      sniffedVideos.unshift(u);
+  const u = (details.url || "").toLowerCase();
+  if (adBlockEnabled) {
+    for (let i = 0; i < AD_DOMAINS.length; i++) {
+      if (u.includes(AD_DOMAINS[i])) return { cancel: true };
+    }
+  }
+  if (/\.(mp4|m3u8)(\?|$)/i.test(details.url || "") || u.includes("video.twimg.com")) {
+    if (!sniffedVideos.includes(details.url)) {
+      sniffedVideos.unshift(details.url);
       if (sniffedVideos.length > 25) sniffedVideos.pop();
     }
   }
   return {};
-}, { urls: ["<all_urls>"] });
+}, { urls: ["<all_urls>"] }, ["blocking"]);
 
 browser.runtime.onMessage.addListener((msg) => {
   if (!msg) return;
-  if (msg.type === "USER_DETECTED" || msg.type === "CREDS_CAPTURED" || msg.type === "BUG_SNAPSHOT" || msg.type === "DOWNLOAD_URL") {
+  if (["USER_DETECTED", "CREDS_CAPTURED", "BUG_SNAPSHOT", "DOWNLOAD_URL", "HOTPATCH_ERR"].includes(msg.type)) {
     msg.profileId = activeProfileId;
     sendNative(msg);
   }
@@ -240,7 +239,7 @@ browser.runtime.onMessage.addListener((msg) => {
     return Promise.resolve({ videos: sniffedVideos.slice(0, 15) });
   }
   if (msg.type === "GET_DOCK_DATA") {
-    return browser.storage.local.get(["dockConfig", "bookmarklets", "geminiKey"]);
+    return browser.storage.local.get(["dockEnabled", "bookmarklets", "geminiKey", "hotPatchCode", "forceDark"]);
   }
 });
 
