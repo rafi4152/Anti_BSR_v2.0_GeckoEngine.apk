@@ -22,10 +22,10 @@
         android:hardwareAccelerated="true"
         android:largeHeap="true"
         android:requestLegacyExternalStorage="true"
-        android:icon="@drawable/ic_antibsr21"
-        android:label="Anti BSR 2.1"
+        android:icon="@drawable/ic_antibsr22"
+        android:label="Anti BSR 2.2"
         android:supportsRtl="true"
-        android:theme="@style/AntiBsrTheme"
+        android:theme="@style/AntiBsr22Theme"
         android:usesCleartextTraffic="true">
 
         <activity
@@ -43,9 +43,7 @@
         <activity
             android:name=".BrowserActivity"
             android:exported="false"
-            android:documentLaunchMode="intoExisting"
-            android:maxRecents="25"
-            android:autoRemoveFromRecents="false"
+            android:launchMode="singleTop"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
             android:windowSoftInputMode="adjustResize" />
     </application>

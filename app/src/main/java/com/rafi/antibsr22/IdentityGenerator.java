@@ -1,4 +1,4 @@
-package com.rafi.antibsr21;
+package com.rafi.antibsr22;
 
 import org.json.JSONObject;
 
@@ -16,13 +16,11 @@ public class IdentityGenerator {
     private static final String[] LAST = {"Miller","Davis","Wilson","Clark","Carter","Brooks","Hayes","Reed","Cole","Grant","Parker","Bennett","Ward","Turner","Morgan","Cooper","Bell","Murphy","Bailey"};
     private static final String[] MONTHS = {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
 
-    // Built-in Unlimited Instant Offline AI Identity Generator (Zero External API Required!)
     public static JSONObject generateOfflineIdentity() {
         JSONObject res = new JSONObject();
         Random r = new Random();
         try {
-            String fn = FIRST[r.nextInt(FIRST.length)];
-            String ln = LAST[r.nextInt(LAST.length)];
+            String fn = FIRST[r.nextInt(FIRST.length)], ln = LAST[r.nextInt(LAST.length)];
             String uname = (fn + ln + (100 + r.nextInt(8999))).toLowerCase();
             if (uname.length() > 14) uname = uname.substring(0, 14);
             int yr = 1990 + r.nextInt(13), mn = r.nextInt(12), dy = 1 + r.nextInt(28);
@@ -31,7 +29,6 @@ public class IdentityGenerator {
             res.put("x_email", uname + "@duck.com");
             res.put("x_pass", fn.substring(0, 2) + "#" + (100000 + r.nextInt(899999)) + ln.substring(0, 2).toLowerCase() + "!");
             res.put("dob", dy + " " + MONTHS[mn] + " " + yr);
-            res.put("source", "Offline AI");
         } catch (Exception ignored) {}
         return res;
     }

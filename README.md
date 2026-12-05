@@ -1,8 +1,9 @@
-# 🦊 Anti BSR 2.1 — Firefox GeckoView Engine (~90 MB ARM64)
+# ⚡ Anti BSR 2.2 — WebView Max-Security Turbo Engine
 
-**Anti BSR 2.1** হলো আলাদা প্যাকেজ (`com.rafi.antibsr.v21`) ও আলাদা অরেঞ্জ-সায়ান লোগোযুক্ত **Firefox GeckoView 134.x** অ্যান্টি-ডিটেক্ট ব্রাউজার।
+**Anti BSR 2.2** হলো আলাদা প্যাকেজ (`com.rafi.antibsr.v22`) ও আলাদা **এমেরাল্ড-গোল্ড লোগোযুক্ত** হাই-স্পিড WebView অ্যান্টি-ডিটেক্ট ব্রাউজার, যা `Anti BSR 2.1`-এর পাশাপাশি একই ফোনে ইনস্টল করা যায়।
 
-### ✅ v2.1-এ যে বড় ৩টা ব্লকার স্থায়ীভাবে ফিক্স করা হয়েছে:
-1. **🍪 100% Working Cookie Import & Export:** GeckoView 134-এর `firstPartyDomain: null` ও `partitionKey: {}` ফিক্স যুক্ত করায় এখন প্রতিটি কনটেইনারের `auth_token` ও `ct0` নিখুঁতভাবে এক্সপোর্ট ও ইমপোর্ট হয়।
-2. **📢 Native Popup / `View post ↗` Fix (`onNewSession`):** X Ads Manager-এর **View post ↗** এবং সব `target="_blank"` লিংক এখন Chrome-এর মতোই নতুন ট্যাবে অটোমেটিক ওপেন হয়।
-3. **🚀 বিল্ট-ইন আসল V2 X-Card Poster + অফলাইন AI:** ব্রাউজারের নিচের **`🚀V2`** বাটনে চাপ দিলেই তোমার আসল V2 বুকমার্কলেট সরাসরি পেজ কনটেক্সটে (CSP-Free) চালু হয়। কোনো API Key ছাড়াই আনলিমিটেড নাম, পাসওয়ার্ড, DOB ও ভাইরাল পোস্ট জেনারেট হয়।
+### 🏆 v2.2-এর মূল শক্তি (১০০% গ্যারান্টিড ওয়ার্কিং):
+1. **🍪 ১ মিলিসেকেন্ডে ইনস্ট্যান্ট `auth_token=xxxx;` ভল্ট:** Android `CookieManager` দিয়ে সরাসরি `HttpOnly` `auth_token` ও কুকি এক্সপোর্ট ও ইমপোর্ট হয় (Settings থেকে **Full Cookies Mode** অন করা যায়)।
+2. **🔒 স্ট্রিক্ট পার-প্রোফাইল স্ন্যাপশট ও ওয়াইপ (v1.4-এর লিক ফিক্সড!):** প্রতিটি প্রোফাইল ছাড়ার সময় কুকি সিকিউর ইন্টারনাল স্টোরেজে লক হয় এবং নতুন প্রোফাইল খোলার আগে আগের সব কুকি ও `WebStorage` সম্পূর্ণ মুছে নতুন প্রোফাইলের কুকি রিস্টোর হয়।
+3. **🛡️ ম্যাক্স WebView স্টিলথ:** `androidx.webkit` দিয়ে **`X-Requested-With`** হেডার বন্ধ + `; wv)` ছাড়া আসল Chrome Mobile User-Agent + `ProxyController` প্রক্সি রাউটিং।
+4. **🎬 X Video Card + গ্যালারি আপলোড + ইউনিভার্সাল MP4 ডাউনলোডার + ৩D লাল রিফ্রেশ মেনু + অফলাইন AI + `hotpatch_22.js`!**

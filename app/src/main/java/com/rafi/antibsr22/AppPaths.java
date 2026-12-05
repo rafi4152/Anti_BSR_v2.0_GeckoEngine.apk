@@ -1,4 +1,4 @@
-package com.rafi.antibsr21;
+package com.rafi.antibsr22;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -20,37 +20,37 @@ public class AppPaths {
     }
 
     public static File getWorkspaceDir(Context ctx) {
-        SharedPreferences sp = ctx.getSharedPreferences("ABSR_V21", Context.MODE_PRIVATE);
+        SharedPreferences sp = ctx.getSharedPreferences("ABSR_V22", Context.MODE_PRIVATE);
         String custom = sp.getString("path_workspace", DEFAULT_FOLDER).trim();
         File target = new File(custom.isEmpty() ? DEFAULT_FOLDER : custom);
         if (ensureWritable(target)) return target;
-        File fb = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AntiBSR_21");
+        File fb = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AntiBSR_22");
         if (ensureWritable(fb)) return fb;
-        File internal = new File(ctx.getExternalFilesDir(null), "AntiBSR_21");
+        File internal = new File(ctx.getExternalFilesDir(null), "AntiBSR_22");
         internal.mkdirs();
         return internal;
     }
 
     public static File getBackupDir(Context ctx) {
-        SharedPreferences sp = ctx.getSharedPreferences("ABSR_V21", Context.MODE_PRIVATE);
+        SharedPreferences sp = ctx.getSharedPreferences("ABSR_V22", Context.MODE_PRIVATE);
         String custom = sp.getString("path_backup", "").trim();
-        File d = custom.isEmpty() ? new File(getWorkspaceDir(ctx), "Backups_2.1") : new File(custom);
+        File d = custom.isEmpty() ? new File(getWorkspaceDir(ctx), "Backups_2.2") : new File(custom);
         if (ensureWritable(d)) return d;
-        File fb = new File(getWorkspaceDir(ctx), "Backups_2.1");
+        File fb = new File(getWorkspaceDir(ctx), "Backups_2.2");
         fb.mkdirs();
         return fb;
     }
 
     public static String getDownloadSubDir(Context ctx) {
-        SharedPreferences sp = ctx.getSharedPreferences("ABSR_V21", Context.MODE_PRIVATE);
+        SharedPreferences sp = ctx.getSharedPreferences("ABSR_V22", Context.MODE_PRIVATE);
         String sub = sp.getString("path_download_sub", "AntiBSR_Downloads").trim();
         return sub.isEmpty() ? "AntiBSR_Downloads" : sub;
     }
 
     public static File getHotPatchFile(Context ctx) {
-        SharedPreferences sp = ctx.getSharedPreferences("ABSR_V21", Context.MODE_PRIVATE);
+        SharedPreferences sp = ctx.getSharedPreferences("ABSR_V22", Context.MODE_PRIVATE);
         String custom = sp.getString("path_hotpatch", "").trim();
-        File f = custom.isEmpty() ? new File(getWorkspaceDir(ctx), "hotpatch_21.js") : new File(custom);
+        File f = custom.isEmpty() ? new File(getWorkspaceDir(ctx), "hotpatch_22.js") : new File(custom);
         if (!f.exists()) {
             try {
                 if (f.getParentFile() != null) f.getParentFile().mkdirs();
@@ -63,7 +63,7 @@ public class AppPaths {
     }
 
     public static File getBugReportFile(Context ctx) {
-        File f = new File(getWorkspaceDir(ctx), "bug_report_21.txt");
+        File f = new File(getWorkspaceDir(ctx), "bug_report_22.txt");
         if (f.getParentFile() != null) f.getParentFile().mkdirs();
         return f;
     }
@@ -71,7 +71,7 @@ public class AppPaths {
     public static String readHotPatchCode(Context ctx) {
         try {
             File f = getHotPatchFile(ctx);
-            if (!f.exists() || f.length() > 250000) return "";
+            if (!f.exists() || f.length() > 200000) return "";
             BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
             StringBuilder sb = new StringBuilder(); String line;
             while ((line = br.readLine()) != null) sb.append(line).append("\n");
@@ -91,7 +91,7 @@ public class AppPaths {
     }
 
     private static final String DEFAULT_HOTPATCH =
-        "// 🦊 Anti BSR 2.1 (Firefox Engine) Hot-Patch File (hotpatch_21.js)\n" +
-        "// DO NOT modify navigator.webdriver/Canvas/WebGL. Keep under 100 KB. Always end with return false;\n" +
-        "try {\n  // Custom JS here\n} catch (e) {}\nreturn false;\n";
+        "// ⚡ Anti BSR 2.2 (WebView Max-Sec) Instant Hot-Patch (hotpatch_22.js)\n" +
+        "// RULES: Keep under 100 KB. Do NOT inject fake Canvas/WebGL noise (triggers Arkose Labs).\n" +
+        "try {\n  // Your custom instant JS here\n} catch (e) {}\n";
 }

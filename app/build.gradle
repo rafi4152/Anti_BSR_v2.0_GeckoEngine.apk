@@ -2,22 +2,16 @@ plugins {
     id 'com.android.application'
 }
 
-def geckoVer = System.getenv("GECKO_VER") ?: "134.0.20250113121357"
-
 android {
-    namespace 'com.rafi.antibsr21'
+    namespace 'com.rafi.antibsr22'
     compileSdk 35
 
     defaultConfig {
-        applicationId "com.rafi.antibsr.v21"
+        applicationId "com.rafi.antibsr.v22"
         minSdk 24
         targetSdk 34
-        versionCode 31
-        versionName "2.1-Firefox"
-
-        ndk {
-            abiFilters "arm64-v8a"
-        }
+        versionCode 32
+        versionName "2.2-WebView-MaxSec"
     }
 
     buildTypes {
@@ -29,14 +23,8 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-
-    packagingOptions {
-        jniLibs {
-            useLegacyPackaging = true
-        }
-    }
 }
 
 dependencies {
-    implementation "org.mozilla.geckoview:geckoview:${geckoVer}"
+    implementation 'androidx.webkit:webkit:1.12.1'
 }
