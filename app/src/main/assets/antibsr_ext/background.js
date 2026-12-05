@@ -1,7 +1,7 @@
 let port = null;
 let profileConfigs = {};
 let activeProfileId = "";
-let adBlockEnabled = false; // OFF by default to prevent fraud/bot detection!
+let adBlockEnabled = false;
 let forceDarkEnabled = false;
 let sniffedMp4 = [];
 
@@ -51,6 +51,20 @@ async function queryCookiesSafe(opts) {
   return [];
 }
 
+async function clearXCookiesInStore(sid) {
+  const base = sid ? { storeId: sid } : {};
+  const list1 = await queryCookiesSafe(Object.assign({ domain: "x.com" }, base));
+  const list2 = await queryCookiesSafe(Object.assign({ domain: "twitter.com" }, base));
+  for (const c of [...list1, ...list2]) {
+    try {
+      const host = (c.domain || "x.com").replace(/^\./, "");
+      const rm = { url: "https://" + host + (c.path || "/"), name: c.name };
+      if (sid) rm.storeId = sid;
+      await browser.cookies.remove(rm);
+    } catch (e) {}
+  }
+}
+
 function connectNative() {
   try {
     port = browser.runtime.connectNative("antibsr_native");
@@ -60,7 +74,7 @@ function connectNative() {
 
         if (msg.cmd === "SET_CONFIG") {
           activeProfileId = msg.profileId || "";
-          adBlockEnabled = !!msg.adBlock; // Default false!
+          adBlockEnabled = !!msg.adBlock;
           forceDarkEnabled = !!msg.forceDark;
           profileConfigs[activeProfileId] = {
             proxy: parseProxyString(msg.proxy || ""),
@@ -80,6 +94,15 @@ function connectNative() {
             hotPatchCode: msg.hotPatchCode || ""
           });
           sendNative({ type: "CONFIG_OK", profileId: activeProfileId });
+        }
+
+        if (msg.cmd === "DEEP_CLEAR_X") {
+          const targetPid = msg.profileId || activeProfileId;
+          const { storeIds } = await findTargetStoreIds(targetPid);
+          for (const sid of (storeIds.length ? [storeIds[0]] : [undefined])) {
+            await clearXCookiesInStore(sid);
+          }
+          sendNative({ type: "DEEP_CLEAR_OK", profileId: targetPid });
         }
 
         if (msg.cmd === "EXPORT_COOKIES") {
@@ -129,31 +152,29 @@ function connectNative() {
           const raw = (msg.data || "").trim();
           const targetPid = msg.profileId || activeProfileId;
           const { storeIds } = await findTargetStoreIds(targetPid);
-          const primaryStore = storeIds[0] || undefined;
+          const targetStores = storeIds.length ? storeIds.slice(0, 2) : [undefined];
           let imported = 0;
+
+          // Clear stale guest/expired X cookies first so auth_token login succeeds cleanly!
+          for (const sid of targetStores) await clearXCookiesInStore(sid);
 
           const setOne = async (name, value, domain, path, httpOnly) => {
             const k = String(name || "").trim();
-            const v = String(value === undefined || value === null ? "" : value).trim();
+            const v = String(value === undefined || value === null ? "" : value).trim().replace(/;+$/, "");
             if (!k || !v) return false;
             const domRaw = (domain || ".x.com").trim();
             const host = domRaw.replace(/^\./, "");
             const base = {
               url: "https://" + host + (path || "/"), name: k, value: v, domain: domRaw,
-              path: path || "/", secure: true, httpOnly: !!httpOnly, sameSite: "no_restriction",
+              path: path || "/", secure: true, httpOnly: !!httpOnly,
               expirationDate: Math.floor(Date.now() / 1000) + 31536000
             };
             let ok = false;
-            if (primaryStore) {
-              try { if (await browser.cookies.set(Object.assign({}, base, { storeId: primaryStore }))) ok = true; }
+            for (const sid of targetStores) {
+              const obj = sid ? Object.assign({}, base, { storeId: sid }) : Object.assign({}, base);
+              try { if (await browser.cookies.set(obj)) ok = true; }
               catch (e1) {
-                try { const b2 = Object.assign({}, base, { storeId: primaryStore }); delete b2.sameSite; if (await browser.cookies.set(b2)) ok = true; } catch (e2) {}
-              }
-            }
-            if (!ok) {
-              try { const b3 = Object.assign({}, base); delete b3.sameSite; if (await browser.cookies.set(b3)) ok = true; }
-              catch (e3) {
-                try { const b4 = Object.assign({}, base); delete b4.domain; delete b4.sameSite; if (await browser.cookies.set(b4)) ok = true; } catch (e4) {}
+                try { delete obj.domain; if (await browser.cookies.set(obj)) ok = true; } catch (e2) {}
               }
             }
             return ok;
@@ -169,17 +190,23 @@ function connectNative() {
               const cols = t.split("\t");
               if (cols.length >= 7 && await setOne(cols[5], cols[6], cols[0], cols[2], cols[5] === "auth_token")) imported++;
             }
-          } else if (!raw.includes("=") && raw.length >= 28 && /^[a-f0-9]+$/i.test(raw)) {
-            if (await setOne("auth_token", raw, ".x.com", "/", true)) imported++;
-            await setOne("auth_token", raw, ".twitter.com", "/", true);
           } else {
-            for (const part of raw.split(";")) {
-              const p = part.trim(), eq = p.indexOf("=");
-              if (eq > 0) {
-                const k = p.substring(0, eq).trim(), v = p.substring(eq + 1).trim();
-                const isHttp = (k === "auth_token");
-                if (await setOne(k, v, ".x.com", "/", isHttp)) imported++;
-                if (k === "auth_token" || k === "ct0") await setOne(k, v, ".twitter.com", "/", isHttp);
+            const cleanNoSemi = raw.replace(/;+$/, "").trim();
+            if (!cleanNoSemi.includes("=") && cleanNoSemi.length >= 28 && /^[a-f0-9]+$/i.test(cleanNoSemi)) {
+              if (await setOne("auth_token", cleanNoSemi, ".x.com", "/", true)) imported++;
+              await setOne("auth_token", cleanNoSemi, ".twitter.com", "/", true);
+            } else {
+              for (const part of raw.split(";")) {
+                const p = part.trim();
+                const eq = p.indexOf("=");
+                if (eq > 0) {
+                  const k = p.substring(0, eq).trim();
+                  const v = p.substring(eq + 1).trim();
+                  if (!k || !v) continue;
+                  const isHttp = (k === "auth_token");
+                  if (await setOne(k, v, ".x.com", "/", isHttp)) imported++;
+                  if (k === "auth_token" || k === "ct0") await setOne(k, v, ".twitter.com", "/", isHttp);
+                }
               }
             }
           }
@@ -231,7 +258,6 @@ browser.proxy.onRequest.addListener(() => {
   return (cfg && cfg.proxy) ? cfg.proxy : { type: "direct" };
 }, { urls: ["<all_urls>"] });
 
-// STRICT PLAYABLE PROGRESSIVE MP4 SNIFFER (Blocks broken .m4s / HLS chunks / audio-only fragments!)
 browser.webRequest.onBeforeRequest.addListener((details) => {
   const rawUrl = details.url || "";
   const u = rawUrl.toLowerCase();
@@ -242,7 +268,7 @@ browser.webRequest.onBeforeRequest.addListener((details) => {
   }
   const isBadChunk = u.includes(".m4s") || u.includes(".m3u8") || u.includes(".ts") ||
                      u.includes("init.mp4") || u.includes("mp4a") || u.includes("frag") ||
-                     u.includes("chunk") || u.includes("segment") || u.includes("/aud/");
+                     u.includes("chunk") || u.includes("segment") || u.includes("/aud/") || u.includes("byterange");
   if (!isBadChunk && /\.mp4(\?|$)/i.test(rawUrl)) {
     const isTwimgFull = u.includes("video.twimg.com") && (u.includes("/vid/") || u.includes("tweet_video"));
     const isGenericMp4 = !u.includes("video.twimg.com");

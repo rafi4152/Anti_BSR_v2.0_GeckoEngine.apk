@@ -94,8 +94,10 @@ public class MainActivity extends Activity {
         if (sp != null && sp.getBoolean("ui_sound", true)) {
             try { v.playSoundEffect(SoundEffectConstants.CLICK); } catch (Exception ignored) {}
         }
-        v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(65).withEndAction(() ->
-            v.animate().scaleX(1f).scaleY(1f).setDuration(90).start()
+        v.animate().scaleX(0.92f).scaleY(0.92f).rotation(-1.2f).setDuration(65).withEndAction(() ->
+            v.animate().scaleX(1.03f).scaleY(1.03f).rotation(1.2f).setDuration(75).withEndAction(() ->
+                v.animate().scaleX(1f).scaleY(1f).rotation(0f).setDuration(70).start()
+            ).start()
         ).start();
     }
 
@@ -167,6 +169,7 @@ public class MainActivity extends Activity {
         buildRootShell();
         askEssentialPerms();
         AppPaths.getHotPatchFile(this);
+        if (!sp.getBoolean("asked_battery_once", false)) { sp.edit().putBoolean("asked_battery_once", true).apply(); requestBatteryIgnore(); }
     }
 
     private void installGlobalCrashGuard() {
@@ -535,7 +538,9 @@ public class MainActivity extends Activity {
 
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(card3DBox(isSel ? accent() : (running ? "#00E676" : borderCard()), cardRadius));
+            String[] neonPalette = {"#00E5FF", "#A855F7", "#00E676", "#F59E0B", "#EC4899", "#38BDF8"};
+            String neonStroke = isSel ? "#FACC15" : (running ? "#00E676" : neonPalette[i % neonPalette.length]);
+            card.setBackground(card3DBox(neonStroke, cardRadius));
             if (Build.VERSION.SDK_INT >= 21) card.setElevation(dp(running ? 8 : 4));
             card.setPadding(dp(11), dp(padV), dp(10), dp(padV));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -683,7 +688,7 @@ public class MainActivity extends Activity {
             }
             Intent in = new Intent(this, BrowserActivity.class);
             in.setData(Uri.parse("antibsr://profile/" + p.optString("id")));
-            in.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+            in.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
             in.putExtra("profile_json", p.toString()); startActivity(in);
         } catch (Exception e) { ProfileStore.logBug(this, "OPEN_ERR", e.toString()); }
     }
@@ -760,7 +765,8 @@ public class MainActivity extends Activity {
         contentContainer.addView(actionCard("🔍 4-API X Live Checker", "Check LIVE vs SUSPENDED", v -> run4ApiXChecker(null)));
         contentContainer.addView(actionCard("📄 Export All to CSV (Google Sheets)", "Export credentials & tokens", v -> exportCsvList(null)));
         contentContainer.addView(actionCard("🗑️ Trash Bin (" + trash.length() + ")", "Restore or Empty Trash", v -> showTrashDialog()));
-        contentContainer.addView(actionCard("🔋 Background Power Mode", "Prevent OS from killing running profiles", v -> requestBatteryIgnore()));
+        contentContainer.addView(actionCard("🩺 Auto Bug Solver (1-Tap Self-Heal)", "নষ্ট প্রোফাইল, ফাঁকা UA, আটকে যাওয়া সেশন ও ব্যাটারি অপ্টিমাইজেশন অটো ফিক্স করো", v -> runAutoBugSolver()));
+        contentContainer.addView(actionCard("🔋 Background Power Mode (No Crash)", "ফোন যেন ব্যাকগ্রাউন্ডে ব্রাউজার কিল না করে (অন করা মাস্ট!)", v -> requestBatteryIgnore()));
     }
 
     private LinearLayout actionCard(String title, String sub, View.OnClickListener click) {
@@ -778,14 +784,14 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         LinearLayout lay = new LinearLayout(this); lay.setOrientation(LinearLayout.VERTICAL); lay.setPadding(dp(16), dp(12), dp(16), dp(12));
         final Spinner spPre = new Spinner(this);
-        spPre.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"🎲 Unique Updated Firefox UA", "🟢 Pure Native Device UA"}));
+        spPre.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"🎲 Unique Updated Firefox UA (Recommended)", "🔄 Fresh Random Firefox UA Rotate"}));
         final EditText etUrl = mkEdit("Start URL", sp.getString("global_start_url", "https://x.com"));
         final CheckBox cbW = new CheckBox(this); cbW.setText("Block WebRTC Leak"); cbW.setChecked(sp.getBoolean("global_webrtc_off", true));
         final CheckBox cbA = new CheckBox(this); cbA.setText("Built-in AdBlock"); cbA.setChecked(sp.getBoolean("global_adblock", false));
         final CheckBox cbD = new CheckBox(this); cbD.setText("Floating 2.1 Dock"); cbD.setChecked(sp.getBoolean("global_dock_on", true));
         lay.addView(spPre); lay.addView(etUrl); lay.addView(cbW); lay.addView(cbA); lay.addView(cbD); sv.addView(lay);
         new AlertDialog.Builder(this).setTitle("🌐 Master Global Control").setView(sv).setPositiveButton("Apply All", (d, w) -> {
-            String mode = spPre.getSelectedItemPosition() == 0 ? "custom" : "native";
+            String mode = "custom";
             sp.edit().putString("global_start_url", etUrl.getText().toString().trim()).putBoolean("global_webrtc_off", cbW.isChecked()).putBoolean("global_adblock", cbA.isChecked()).putBoolean("global_dock_on", cbD.isChecked()).apply();
             int c = ProfileStore.applyMasterGlobalToAll(this, mode, cbD.isChecked(), etUrl.getText().toString().trim(), false);
             profiles = ProfileStore.loadProfiles(this); renderActiveTab(); Toast.makeText(this, c + " profiles updated ✅", Toast.LENGTH_SHORT).show();
@@ -800,7 +806,8 @@ public class MainActivity extends Activity {
         lay.addView(bP); lay.addView(etWs); lay.addView(etDl);
         new AlertDialog.Builder(this).setTitle("📂 Paths").setView(lay).setPositiveButton("Save", (d, w) -> {
             sp.edit().putString("path_workspace", etWs.getText().toString().trim()).putString("path_download_sub", etDl.getText().toString().trim()).apply();
-            AppPaths.getHotPatchFile(this); renderActiveTab();
+            AppPaths.getHotPatchFile(this);
+        if (!sp.getBoolean("asked_battery_once", false)) { sp.edit().putBoolean("asked_battery_once", true).apply(); requestBatteryIgnore(); } renderActiveTab();
         }).setNegativeButton("Cancel", null).show();
     }
 
@@ -895,7 +902,7 @@ public class MainActivity extends Activity {
 
     private void showBulkEditSelectedDialog() {
         if (selectedIds.isEmpty()) return;
-        String[] actions = {"🌐 Assign Proxies", "🎲 Rotate Firefox UA", "📁 Move Folder", "🔍 4-API Check", "📄 Export CSV", "🗑️ Move to Trash", "🍪 Bulk Assign auth_token", "🔗 Bulk Start URL", "📌 Bulk Pin/Unpin", "🟢 Bulk Reset to Native UA"};
+        String[] actions = {"🌐 Assign Proxies", "🎲 Rotate Firefox UA", "📁 Move Folder", "🔍 4-API Check", "📄 Export CSV", "🗑️ Move to Trash", "🍪 Bulk Assign auth_token", "🔗 Bulk Start URL", "📌 Bulk Pin/Unpin", "🔄 Bulk Deep Clear & Rotate UA"};
         new AlertDialog.Builder(this).setTitle("⚡ Bulk Edit (" + selectedIds.size() + ")").setItems(actions, (d, w) -> {
             if (w == 0) {
                 final EditText et = new EditText(this); et.setHint("1 proxy per line"); et.setMinLines(4);
@@ -1247,6 +1254,28 @@ public class MainActivity extends Activity {
                     .putString("ai_url", etUrl.getText().toString().trim()).apply();
                 Toast.makeText(this, "Online AI Saved for ALL Profiles ✅", Toast.LENGTH_LONG).show();
             }).setNegativeButton("Cancel", null).show();
+    }
+
+
+    private void runAutoBugSolver() {
+        int fixed = 0;
+        for (int i = 0; i < profiles.length(); i++) {
+            try {
+                JSONObject o = profiles.getJSONObject(i);
+                if (o.optString("id").isEmpty()) { o.put("id", "P_FIX_" + System.currentTimeMillis() + "_" + i); fixed++; }
+                if (!"custom".equals(o.optString("fp_mode")) || o.optString("ua").isEmpty()) {
+                    o.put("fp_mode", "custom");
+                    o.put("ua", ProfileStore.generateRandomFirefoxUA());
+                    fixed++;
+                }
+                profiles.put(i, o);
+            } catch (Exception ignored) {}
+        }
+        ProfileStore.saveProfiles(this, profiles);
+        AppPaths.getHotPatchFile(this);
+        renderActiveTab();
+        Toast.makeText(this, "🩺 Auto Bug Solver সম্পন্ন ✅ (Fixed: " + fixed + " items!)", Toast.LENGTH_LONG).show();
+        requestBatteryIgnore();
     }
 
 }

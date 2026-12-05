@@ -153,7 +153,10 @@ public class BrowserActivity extends Activity {
             if (startUrl.isEmpty()) startUrl = "https://x.com";
             createTab("Home", startUrl, true);
         } else {
-            for (GeckoSession s : activeSession.tabs) bindDelegates(s);
+            for (GeckoSession s : activeSession.tabs) {
+                bindDelegates(s);
+                if (!s.isOpen()) s.open(runtime);
+            }
             switchTab(activeSession.activeTabIdx);
         }
         renderShortcuts();
@@ -488,7 +491,14 @@ public class BrowserActivity extends Activity {
         lay.addView(menuCardRow(
             menuCard("🧹 Clear Profile", "#EA580C", "#9A3412", v -> {
                 runtime.getStorageController().clearDataForSessionContext("absr_" + profile.optString("id"));
-                Toast.makeText(this, "Profile cleared 🧹", Toast.LENGTH_SHORT).show();
+                try {
+                    String newUa = ProfileStore.generateRandomFirefoxUA();
+                    profile.put("fp_mode", "custom"); profile.put("ua", newUa);
+                    ProfileStore.updateProfileFields(getApplicationContext(), profile.optString("id"), new JSONObject().put("fp_mode", "custom").put("ua", newUa));
+                    s.getSettings().setUserAgentOverride(newUa);
+                    SessionManager.postToExt(new JSONObject().put("cmd", "DEEP_CLEAR_X").put("profileId", profile.optString("id")));
+                } catch (Exception ignored) {}
+                Toast.makeText(this, "🧹 Deep Data Clear + Fresh UA ✅ (নতুন IP নিতে Airplane Mode ON/OFF দাও)", Toast.LENGTH_LONG).show();
                 s.loadUri("https://x.com"); dlg.dismiss();
             }),
             menuCard("✕ Close Menu", "#334155", "#1E293B", v -> dlg.dismiss())
@@ -615,7 +625,7 @@ public class BrowserActivity extends Activity {
     }
 
     private void showQuickUaSwitcher() {
-        String[] opts = {"🎲 Rotate Updated Firefox UA", "🟢 Pure Native Device UA", "🖥️ Toggle Desktop Mode", "✏️ Custom UA"};
+        String[] opts = {"🎲 Rotate Fresh Updated Firefox UA", "🔄 Rotate + Deep Clear X Session", "🖥️ Toggle Desktop Mode", "✏️ Custom Firefox UA"};
         new AlertDialog.Builder(this).setTitle("🎭 UA Switcher").setItems(opts, (d, w) -> {
             if (activeSession == null || activeSession.tabs.isEmpty()) return;
             GeckoSession s = activeSession.tabs.get(activeSession.activeTabIdx);
@@ -626,8 +636,14 @@ public class BrowserActivity extends Activity {
                     ProfileStore.updateProfileFields(getApplicationContext(), profile.optString("id"), new JSONObject().put("fp_mode", "custom").put("ua", ua));
                     s.getSettings().setUserAgentOverride(ua); s.reload(); Toast.makeText(this, "🎲 UA Changed ✅", Toast.LENGTH_SHORT).show();
                 } else if (w == 1) {
-                    profile.put("fp_mode", "native"); ProfileStore.updateProfileById(getApplicationContext(), profile.optString("id"), "fp_mode", "native", null);
-                    s.getSettings().setUserAgentOverride(null); s.reload();
+                    String ua2 = ProfileStore.generateRandomFirefoxUA();
+                    profile.put("fp_mode", "custom"); profile.put("ua", ua2);
+                    ProfileStore.updateProfileFields(getApplicationContext(), profile.optString("id"), new JSONObject().put("fp_mode", "custom").put("ua", ua2));
+                    s.getSettings().setUserAgentOverride(ua2);
+                    runtime.getStorageController().clearDataForSessionContext("absr_" + profile.optString("id"));
+                    SessionManager.postToExt(new JSONObject().put("cmd", "DEEP_CLEAR_X").put("profileId", profile.optString("id")));
+                    s.loadUri("https://x.com/i/flow/login");
+                    Toast.makeText(this, "🧹 Deep Cleared + Fresh Firefox UA ✅", Toast.LENGTH_LONG).show();
                 } else if (w == 2) {
                     activeSession.desktopMode = !activeSession.desktopMode;
                     s.getSettings().setUserAgentMode(activeSession.desktopMode ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE);

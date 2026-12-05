@@ -207,7 +207,7 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_BACKGROUND_JS' > "$ROOT/app/src/m
 let port = null;
 let profileConfigs = {};
 let activeProfileId = "";
-let adBlockEnabled = false; // OFF by default to prevent fraud/bot detection!
+let adBlockEnabled = false;
 let forceDarkEnabled = false;
 let sniffedMp4 = [];
 
@@ -257,6 +257,20 @@ async function queryCookiesSafe(opts) {
   return [];
 }
 
+async function clearXCookiesInStore(sid) {
+  const base = sid ? { storeId: sid } : {};
+  const list1 = await queryCookiesSafe(Object.assign({ domain: "x.com" }, base));
+  const list2 = await queryCookiesSafe(Object.assign({ domain: "twitter.com" }, base));
+  for (const c of [...list1, ...list2]) {
+    try {
+      const host = (c.domain || "x.com").replace(/^\./, "");
+      const rm = { url: "https://" + host + (c.path || "/"), name: c.name };
+      if (sid) rm.storeId = sid;
+      await browser.cookies.remove(rm);
+    } catch (e) {}
+  }
+}
+
 function connectNative() {
   try {
     port = browser.runtime.connectNative("antibsr_native");
@@ -266,7 +280,7 @@ function connectNative() {
 
         if (msg.cmd === "SET_CONFIG") {
           activeProfileId = msg.profileId || "";
-          adBlockEnabled = !!msg.adBlock; // Default false!
+          adBlockEnabled = !!msg.adBlock;
           forceDarkEnabled = !!msg.forceDark;
           profileConfigs[activeProfileId] = {
             proxy: parseProxyString(msg.proxy || ""),
@@ -286,6 +300,15 @@ function connectNative() {
             hotPatchCode: msg.hotPatchCode || ""
           });
           sendNative({ type: "CONFIG_OK", profileId: activeProfileId });
+        }
+
+        if (msg.cmd === "DEEP_CLEAR_X") {
+          const targetPid = msg.profileId || activeProfileId;
+          const { storeIds } = await findTargetStoreIds(targetPid);
+          for (const sid of (storeIds.length ? [storeIds[0]] : [undefined])) {
+            await clearXCookiesInStore(sid);
+          }
+          sendNative({ type: "DEEP_CLEAR_OK", profileId: targetPid });
         }
 
         if (msg.cmd === "EXPORT_COOKIES") {
@@ -335,31 +358,29 @@ function connectNative() {
           const raw = (msg.data || "").trim();
           const targetPid = msg.profileId || activeProfileId;
           const { storeIds } = await findTargetStoreIds(targetPid);
-          const primaryStore = storeIds[0] || undefined;
+          const targetStores = storeIds.length ? storeIds.slice(0, 2) : [undefined];
           let imported = 0;
+
+          // Clear stale guest/expired X cookies first so auth_token login succeeds cleanly!
+          for (const sid of targetStores) await clearXCookiesInStore(sid);
 
           const setOne = async (name, value, domain, path, httpOnly) => {
             const k = String(name || "").trim();
-            const v = String(value === undefined || value === null ? "" : value).trim();
+            const v = String(value === undefined || value === null ? "" : value).trim().replace(/;+$/, "");
             if (!k || !v) return false;
             const domRaw = (domain || ".x.com").trim();
             const host = domRaw.replace(/^\./, "");
             const base = {
               url: "https://" + host + (path || "/"), name: k, value: v, domain: domRaw,
-              path: path || "/", secure: true, httpOnly: !!httpOnly, sameSite: "no_restriction",
+              path: path || "/", secure: true, httpOnly: !!httpOnly,
               expirationDate: Math.floor(Date.now() / 1000) + 31536000
             };
             let ok = false;
-            if (primaryStore) {
-              try { if (await browser.cookies.set(Object.assign({}, base, { storeId: primaryStore }))) ok = true; }
+            for (const sid of targetStores) {
+              const obj = sid ? Object.assign({}, base, { storeId: sid }) : Object.assign({}, base);
+              try { if (await browser.cookies.set(obj)) ok = true; }
               catch (e1) {
-                try { const b2 = Object.assign({}, base, { storeId: primaryStore }); delete b2.sameSite; if (await browser.cookies.set(b2)) ok = true; } catch (e2) {}
-              }
-            }
-            if (!ok) {
-              try { const b3 = Object.assign({}, base); delete b3.sameSite; if (await browser.cookies.set(b3)) ok = true; }
-              catch (e3) {
-                try { const b4 = Object.assign({}, base); delete b4.domain; delete b4.sameSite; if (await browser.cookies.set(b4)) ok = true; } catch (e4) {}
+                try { delete obj.domain; if (await browser.cookies.set(obj)) ok = true; } catch (e2) {}
               }
             }
             return ok;
@@ -375,17 +396,23 @@ function connectNative() {
               const cols = t.split("\t");
               if (cols.length >= 7 && await setOne(cols[5], cols[6], cols[0], cols[2], cols[5] === "auth_token")) imported++;
             }
-          } else if (!raw.includes("=") && raw.length >= 28 && /^[a-f0-9]+$/i.test(raw)) {
-            if (await setOne("auth_token", raw, ".x.com", "/", true)) imported++;
-            await setOne("auth_token", raw, ".twitter.com", "/", true);
           } else {
-            for (const part of raw.split(";")) {
-              const p = part.trim(), eq = p.indexOf("=");
-              if (eq > 0) {
-                const k = p.substring(0, eq).trim(), v = p.substring(eq + 1).trim();
-                const isHttp = (k === "auth_token");
-                if (await setOne(k, v, ".x.com", "/", isHttp)) imported++;
-                if (k === "auth_token" || k === "ct0") await setOne(k, v, ".twitter.com", "/", isHttp);
+            const cleanNoSemi = raw.replace(/;+$/, "").trim();
+            if (!cleanNoSemi.includes("=") && cleanNoSemi.length >= 28 && /^[a-f0-9]+$/i.test(cleanNoSemi)) {
+              if (await setOne("auth_token", cleanNoSemi, ".x.com", "/", true)) imported++;
+              await setOne("auth_token", cleanNoSemi, ".twitter.com", "/", true);
+            } else {
+              for (const part of raw.split(";")) {
+                const p = part.trim();
+                const eq = p.indexOf("=");
+                if (eq > 0) {
+                  const k = p.substring(0, eq).trim();
+                  const v = p.substring(eq + 1).trim();
+                  if (!k || !v) continue;
+                  const isHttp = (k === "auth_token");
+                  if (await setOne(k, v, ".x.com", "/", isHttp)) imported++;
+                  if (k === "auth_token" || k === "ct0") await setOne(k, v, ".twitter.com", "/", isHttp);
+                }
               }
             }
           }
@@ -437,7 +464,6 @@ browser.proxy.onRequest.addListener(() => {
   return (cfg && cfg.proxy) ? cfg.proxy : { type: "direct" };
 }, { urls: ["<all_urls>"] });
 
-// STRICT PLAYABLE PROGRESSIVE MP4 SNIFFER (Blocks broken .m4s / HLS chunks / audio-only fragments!)
 browser.webRequest.onBeforeRequest.addListener((details) => {
   const rawUrl = details.url || "";
   const u = rawUrl.toLowerCase();
@@ -448,7 +474,7 @@ browser.webRequest.onBeforeRequest.addListener((details) => {
   }
   const isBadChunk = u.includes(".m4s") || u.includes(".m3u8") || u.includes(".ts") ||
                      u.includes("init.mp4") || u.includes("mp4a") || u.includes("frag") ||
-                     u.includes("chunk") || u.includes("segment") || u.includes("/aud/");
+                     u.includes("chunk") || u.includes("segment") || u.includes("/aud/") || u.includes("byterange");
   if (!isBadChunk && /\.mp4(\?|$)/i.test(rawUrl)) {
     const isTwimgFull = u.includes("video.twimg.com") && (u.includes("/vid/") || u.includes("tweet_video"));
     const isGenericMp4 = !u.includes("video.twimg.com");
@@ -481,7 +507,7 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
   if (window.__antiBsrV21) return;
   window.__antiBsrV21 = true;
 
-  // Capture REAL typed credentials (blur + change)
+  // Capture REAL typed credentials
   let capTimer = null;
   function captureFromInput(el) {
     try {
@@ -504,6 +530,110 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
   }
   document.addEventListener("blur", e => captureFromInput(e.target), true);
   document.addEventListener("change", e => captureFromInput(e.target), true);
+
+  // 3-API MULTI-FALLBACK PLAYABLE PROGRESSIVE MP4 EXTRACTOR (FxTwitter -> VxTwitter -> Syndication)
+  async function extractPlayableTweetMp4(tweetId) {
+    const out = [];
+    if (!tweetId) return out;
+    // API 1: FxTwitter (Best single progressive playable MP4!)
+    try {
+      const r = await fetch("https://api.fxtwitter.com/status/" + tweetId);
+      if (r.ok) {
+        const j = await r.json();
+        const vids = j?.tweet?.media?.videos || [];
+        for (const v of vids) {
+          if (v.url && /\.mp4/i.test(v.url) && !out.includes(v.url)) out.push(v.url);
+        }
+      }
+    } catch (e) {}
+    // API 2: VxTwitter Fallback
+    if (out.length === 0) {
+      try {
+        const r = await fetch("https://api.vxtwitter.com/Twitter/status/" + tweetId);
+        if (r.ok) {
+          const j = await r.json();
+          const m = j?.media_extended || [];
+          for (const item of m) {
+            if (item.url && /\.mp4/i.test(item.url) && !out.includes(item.url)) out.push(item.url);
+          }
+        }
+      } catch (e) {}
+    }
+    // API 3: Syndication Fallback
+    if (out.length === 0) {
+      try {
+        const r = await fetch("https://cdn.syndication.twimg.com/tweet-result?id=" + tweetId + "&lang=en");
+        const txt = await r.text();
+        const allTw = txt.match(/https?:\\?\/\\?\/video\.twimg\.com[^"'\s\\]+\.mp4[^"'\s\\]*/gi) || [];
+        for (const raw of allTw) {
+          const clean = raw.replace(/\\\//g, "/");
+          if (!clean.includes(".m4s") && !out.includes(clean)) out.push(clean);
+        }
+      } catch (e) {}
+    }
+    return out;
+  }
+
+  // LONG-PRESS ON ANY IMAGE OR VIDEO -> INSTANT MULTI-FALLBACK DOWNLOAD & COPY POPUP!
+  document.addEventListener("contextmenu", async (e) => {
+    try {
+      const t = e.target;
+      if (!t) return;
+      const img = t.tagName === "IMG" ? t : (t.closest ? t.closest("img") : null);
+      const vid = t.tagName === "VIDEO" ? t : (t.closest ? t.closest("video") : null);
+      const art = t.closest ? t.closest("article") : null;
+      let tweetId = (location.href.match(/status\/(\d{15,22})/) || [])[1] || "";
+      if (!tweetId && art) {
+        const lnk = art.querySelector('a[href*="/status/"]');
+        if (lnk) tweetId = ((lnk.getAttribute("href") || "").match(/status\/(\d{15,22})/) || [])[1] || "";
+      }
+      if (!img && !vid && !tweetId) return;
+
+      e.preventDefault();
+      const old = document.getElementById("_absr_ctx");
+      if (old) old.remove();
+
+      const menu = document.createElement("div");
+      menu.id = "_absr_ctx";
+      menu.style.cssText = "position:fixed;left:50%;bottom:95px;transform:translateX(-50%);z-index:2147483647;width:270px;background:#0B1324;color:#fff;border:2px solid #00E5FF;border-radius:14px;padding:10px;box-shadow:0 12px 32px rgba(0,0,0,0.95);font-family:system-ui,sans-serif;font-size:12px;";
+      menu.innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:7px;"><b style="color:#00E5FF;">⚡ Smart Media Grabber</b><span id="_ctx_x" style="color:#F43F5E;font-weight:900;cursor:pointer;padding:0 5px;">✕</span></div><div id="_ctx_body" style="color:#FDE047;font-size:11px;">🔍 Working লিংক বের হচ্ছে...</div>`;
+      document.body.appendChild(menu);
+      document.getElementById("_ctx_x").onclick = () => menu.remove();
+
+      const body = document.getElementById("_ctx_body");
+      const items = [];
+      if (img && img.src && img.src.startsWith("http")) {
+        const hiImg = img.src.includes("pbs.twimg.com") ? img.src.replace(/name=[a-z0-9_]+/i, "name=orig") : img.src;
+        items.push({ lbl: "🖼️ Full HD Image", url: hiImg });
+      }
+      if (vid && (vid.currentSrc || vid.src) && (vid.currentSrc || vid.src).startsWith("http") && /\.mp4/i.test(vid.currentSrc || vid.src)) {
+        items.push({ lbl: "🎬 Direct Video MP4", url: vid.currentSrc || vid.src });
+      }
+      if (tweetId) {
+        const twMp4s = await extractPlayableTweetMp4(tweetId);
+        twMp4s.forEach((u, idx) => items.push({ lbl: "🎬 Playable Tweet MP4 #" + (idx + 1), url: u }));
+      }
+
+      body.innerHTML = "";
+      if (!items.length) {
+        body.innerHTML = "<div style='color:#FDA4AF;'>কোনো ডাইরেক্ট মিডিয়া পাওয়া যায়নি!</div>";
+        return;
+      }
+      items.slice(0, 4).forEach(it => {
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;gap:5px;margin-bottom:6px;";
+        const bCp = document.createElement("button");
+        bCp.textContent = "📋 Copy " + it.lbl;
+        bCp.style.cssText = "flex:1;background:#F59E0B;color:#000;border:0;border-radius:7px;padding:7px;font-weight:800;font-size:10.5px;";
+        bCp.onclick = () => { browser.runtime.sendMessage({ type: "COPY_TEXT", label: it.lbl, text: it.url }).catch(() => {}); menu.remove(); };
+        const bDl = document.createElement("button");
+        bDl.textContent = "📥 DL";
+        bDl.style.cssText = "background:#10B981;color:#000;border:0;border-radius:7px;padding:7px 10px;font-weight:900;font-size:10.5px;";
+        bDl.onclick = () => { browser.runtime.sendMessage({ type: "DOWNLOAD_URL", url: it.url }).catch(() => {}); menu.remove(); };
+        row.appendChild(bCp); row.appendChild(bDl); body.appendChild(row);
+      });
+    } catch (err) {}
+  }, true);
 
   function offlineAiIdentity() {
     const fn = ["Liam","Noah","Ethan","Mason","Lucas","Owen","Caleb","Ryan","Leo","Jack","Aiden","Henry","Maya","Emma","Aria","Chloe","Nora","Zoe","Hannah","Grace","Lily","Elena","Sofia","Ruby"];
@@ -529,7 +659,6 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
     return t ? (t + " — " + h) : h;
   }
 
-  // STRICT 3-LAYER OWN-ACCOUNT USERNAME DETECTOR (NEVER picks other people's handles!)
   async function detectOwnXUsername() {
     const reserved = new Set(["home","explore","notifications","messages","i","settings","compose","search","login","signup","tos","privacy","bookmarks","lists","communities","jobs","grok"]);
     let lastSent = "";
@@ -540,8 +669,6 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
         browser.runtime.sendMessage({ type: "USER_DETECTED", user: clean }).catch(() => {});
       }
     };
-
-    // LAYER 1 (100% Exact Official Logged-In Account API using active session ct0 cookie!)
     try {
       const ct0Match = document.cookie.match(/(?:^|;\s*)ct0=([^;]+)/);
       if (ct0Match && ct0Match[1]) {
@@ -554,28 +681,17 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
             "x-twitter-auth-type": "OAuth2Session"
           }
         });
-        if (res.ok) {
-          const j = await res.json();
-          if (j && j.screen_name) { emit(j.screen_name); return; }
-        }
+        if (res.ok) { const j = await res.json(); if (j && j.screen_name) { emit(j.screen_name); return; } }
       }
     } catch (e) {}
-
-    // LAYER 2 & 3 (Strict Own-Profile Navigation Elements ONLY — never timeline tweets!)
     let tries = 0;
     const tmr = setInterval(() => {
       tries++;
       try {
         const sw = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
-        if (sw && sw.innerText) {
-          const m = sw.innerText.match(/@([A-Za-z0-9_]{2,15})/);
-          if (m && m[1]) { emit(m[1]); clearInterval(tmr); return; }
-        }
+        if (sw && sw.innerText) { const m = sw.innerText.match(/@([A-Za-z0-9_]{2,15})/); if (m && m[1]) { emit(m[1]); clearInterval(tmr); return; } }
         const pl = document.querySelector('a[data-testid="AppTabBar_Profile_Link"],a[data-testid="DashButton_ProfileIcon_Link"]');
-        if (pl && pl.getAttribute("href")) {
-          const seg = pl.getAttribute("href").replace(/^\//, "").split("/")[0];
-          if (seg) { emit(seg); clearInterval(tmr); return; }
-        }
+        if (pl && pl.getAttribute("href")) { const seg = pl.getAttribute("href").replace(/^\//, "").split("/")[0]; if (seg) { emit(seg); clearInterval(tmr); return; } }
       } catch (e) {}
       if (tries >= 8) clearInterval(tmr);
     }, 2200);
@@ -586,13 +702,11 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
     const stg = await browser.runtime.sendMessage({ type: "GET_DOCK_DATA" }).catch(() => ({}));
 
     if (stg && stg.forceDark && !document.getElementById("_absr_dark_css")) {
-      const st = document.createElement("style");
-      st.id = "_absr_dark_css";
+      const st = document.createElement("style"); st.id = "_absr_dark_css";
       st.textContent = "html{filter:invert(0.92) hue-rotate(180deg)!important;background:#111!important;}img,video,canvas{filter:invert(1) hue-rotate(180deg)!important;}";
       (document.head || document.documentElement).appendChild(st);
     }
 
-    // Run ALL Enabled Unlimited Global Auto-Scripts safely!
     if (stg && Array.isArray(stg.globalScripts)) {
       for (const sc of stg.globalScripts) {
         if (sc && sc.enabled !== false && sc.code && sc.code.trim().length > 2) {
@@ -608,9 +722,7 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
       try {
         const runner = new Function("browser", "stg", "isX", stg.hotPatchCode);
         if (runner(browser, stg, isX) === true) return;
-      } catch (err) {
-        browser.runtime.sendMessage({ type: "HOTPATCH_ERR", error: String(err) }).catch(() => {});
-      }
+      } catch (err) { browser.runtime.sendMessage({ type: "HOTPATCH_ERR", error: String(err) }).catch(() => {}); }
     }
 
     if (stg && stg.dockEnabled === false) return;
@@ -652,14 +764,15 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
 
         <div id="_b_ai" style="display:none;">
           <input id="_ai_prompt" placeholder="Write prompt or topic..." style="width:100%;box-sizing:border-box;background:#070D19;color:#fff;border:1px solid #A855F7;border-radius:5px;padding:5px;margin-bottom:4px;font-size:11px;">
-          <button id="_ai_go" style="width:100%;background:linear-gradient(135deg,#7C3AED,#EC4899);color:#fff;border:0;border-radius:6px;padding:6px;margin-bottom:4px;font-weight:800;">✨ Generate (Online AI / Offline)</button>
+          <button id="_ai_go" style="width:100%;background:linear-gradient(135deg,#7C3AED,#EC4899);color:#fff;border:0;border-radius:6px;padding:6px;margin-bottom:4px;font-weight:800;">✨ Generate (Online / Offline AI)</button>
           <textarea id="_ai_out" style="width:100%;height:72px;box-sizing:border-box;background:#070D19;color:#00E676;border:1px solid #1E293B;border-radius:5px;padding:4px;font-size:11px;"></textarea>
           <button id="_ai_copy" style="width:100%;background:#10B981;color:#000;border:0;border-radius:5px;padding:5px;margin-top:4px;font-weight:800;">📋 Copy Result</button>
         </div>
 
         <div id="_b_vid" style="display:none;">
-          <button id="_vid_scan" style="width:100%;background:linear-gradient(135deg,#0284C7,#00E5FF);color:#000;border:0;border-radius:6px;padding:6px;margin-bottom:5px;font-weight:900;">🎬 Grab Direct video.twimg.com MP4</button>
-          <div id="_vid_box" style="max-height:110px;overflow:auto;font-size:10px;color:#67E8F9;">পোস্ট ওপেন করে বা ২ সেকেন্ড Play করে চাপ দাও...</div>
+          <input id="_vid_link" placeholder="Optional: Paste Tweet Link..." style="width:100%;box-sizing:border-box;background:#070D19;color:#fff;border:1px solid #38BDF8;border-radius:5px;padding:4px;margin-bottom:5px;font-size:10.5px;">
+          <button id="_vid_scan" style="width:100%;background:linear-gradient(135deg,#0284C7,#00E5FF);color:#000;border:0;border-radius:6px;padding:6px;margin-bottom:5px;font-weight:900;">🎬 Grab Playable MP4 (3-API)</button>
+          <div id="_vid_box" style="max-height:105px;overflow:auto;font-size:10px;color:#67E8F9;">পোস্ট ওপেন বা ভিডিওতে চাপ দিয়ে ধরো!</div>
         </div>
 
         <div id="_b_tl" style="display:none;">
@@ -678,9 +791,7 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
     `;
     document.body.appendChild(wrap);
 
-    const fab = document.getElementById("_absr_fab");
-    const panel = document.getElementById("_absr_panel");
-
+    const fab = document.getElementById("_absr_fab"), panel = document.getElementById("_absr_panel");
     function clamp(rV, bV) {
       const vw = Math.max(260, window.innerWidth || 360), vh = Math.max(400, window.innerHeight || 700);
       const op = panel.style.display !== "none";
@@ -725,26 +836,18 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
       });
     };
 
-    // ONLINE AI (Gemini / OpenAI / Groq / Custom) + INSTANT OFFLINE FALLBACK!
     document.getElementById("_ai_go").onclick = async () => {
       const prompt = document.getElementById("_ai_prompt").value.trim() || "Write a short viral X post hook under 120 characters";
       const out = document.getElementById("_ai_out");
-      const key = (stg.aiKey || "").trim();
-      const prov = (stg.aiProvider || "gemini").toLowerCase();
-      const model = (stg.aiModel || "gemini-2.0-flash").trim();
-      const customUrl = (stg.aiUrl || "").trim();
-
+      const key = (stg.aiKey || "").trim(), prov = (stg.aiProvider || "gemini").toLowerCase(), model = (stg.aiModel || "gemini-2.0-flash").trim(), customUrl = (stg.aiUrl || "").trim();
       if (key.length > 10) {
         out.value = "🤖 Online AI generating...";
         try {
           if (prov === "gemini") {
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
-            const r = await fetch(url, {
-              method: "POST", headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+            const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
+              method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
             });
-            const j = await r.json();
-            const txt = j.candidates?.[0]?.content?.parts?.[0]?.text;
+            const j = await r.json(), txt = j.candidates?.[0]?.content?.parts?.[0]?.text;
             if (txt) { out.value = txt.trim(); return; }
           } else {
             const ep = customUrl || (prov === "groq" ? "https://api.groq.com/openai/v1/chat/completions" : "https://api.openai.com/v1/chat/completions");
@@ -752,8 +855,7 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
               method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
               body: JSON.stringify({ model: model || "gpt-4o-mini", messages: [{ role: "user", content: prompt }] })
             });
-            const j = await r.json();
-            const txt = j.choices?.[0]?.message?.content;
+            const j = await r.json(), txt = j.choices?.[0]?.message?.content;
             if (txt) { out.value = txt.trim(); return; }
           }
         } catch (e) {}
@@ -762,59 +864,29 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
     };
     document.getElementById("_ai_copy").onclick = () => browser.runtime.sendMessage({ type: "COPY_TEXT", label: "AI Post", text: document.getElementById("_ai_out").value }).catch(() => {});
 
-    // DIRECT video.twimg.com MP4 EXTRACTOR (Syndication API + Clean Sniffer + Copy Link + Download!)
     document.getElementById("_vid_scan").onclick = async () => {
       const box = document.getElementById("_vid_box");
-      box.innerHTML = "<div style='color:#FDE047;'>🔍 Direct video.twimg.com MP4 খোঁজা হচ্ছে...</div>";
-      const mp4s = [];
-
-      // Method 1: If on a Tweet page (/status/ID), fetch official highest-bitrate progressive MP4 from Syndication!
-      const idMatch = location.href.match(/status\/(\d{15,22})/);
-      if (idMatch && idMatch[1]) {
-        try {
-          const r = await fetch("https://cdn.syndication.twimg.com/tweet-result?id=" + idMatch[1] + "&lang=en");
-          const txt = await r.text();
-          const allTw = txt.match(/https?:\\?\/\\?\/video\.twimg\.com[^"'\s\\]+\.mp4[^"'\s\\]*/gi) || [];
-          for (const raw of allTw) {
-            const clean = raw.replace(/\\\//g, "/");
-            if (!mp4s.includes(clean)) mp4s.push(clean);
-          }
-        } catch (e) {}
-      }
-
-      // Method 2: Clean Sniffer from background.js
+      box.innerHTML = "<div style='color:#FDE047;'>🔍 FxTwitter + VxTwitter + Syndication স্ক্যান হচ্ছে...</div>";
+      const targetUrl = document.getElementById("_vid_link").value.trim() || location.href;
+      const tid = (targetUrl.match(/status\/(\d{15,22})/) || [])[1] || "";
+      const mp4s = tid ? await extractPlayableTweetMp4(tid) : [];
       const res = await browser.runtime.sendMessage({ type: "GET_VIDEOS_FROM_CONTENT" }).catch(() => ({}));
-      if (res && Array.isArray(res.mp4)) {
-        for (const u of res.mp4) if (!mp4s.includes(u)) mp4s.push(u);
-      }
-
-      // Method 3: DOM <video> tags
-      document.querySelectorAll("video, video source").forEach(el => {
-        const src = el.currentSrc || el.src;
-        if (src && src.startsWith("http") && /\.mp4(\?|$)/i.test(src) && !mp4s.includes(src)) mp4s.push(src);
-      });
+      if (res && Array.isArray(res.mp4)) for (const u of res.mp4) if (!mp4s.includes(u)) mp4s.push(u);
 
       box.innerHTML = "";
-      if (!mp4s.length) {
-        box.innerHTML = "<div style='color:#FDA4AF;'>কোনো মেইন .mp4 পাওয়া যায়নি! সরাসরি ভিডিও পোস্টের ভেতরে ঢুকে (status/...) অথবা ২ সেকেন্ড Play করে Scan দাও।</div>";
-        return;
-      }
-
+      if (!mp4s.length) { box.innerHTML = "<div style='color:#FDA4AF;'>ভিডিও পোস্টের লিংক পেস্ট করো অথবা ভিডিওতে চাপ দিয়ে ধরো!</div>"; return; }
       mp4s.slice(0, 6).forEach((v, i) => {
         const row = document.createElement("div");
         row.style.cssText = "display:flex;gap:4px;margin-bottom:5px;align-items:center;background:#070D19;padding:4px;border-radius:6px;border:1px solid #1E293B;";
         const bCp = document.createElement("button");
         bCp.textContent = "📋 Copy MP4 #" + (i + 1);
         bCp.style.cssText = "flex:1;background:#F59E0B;color:#000;border:0;border-radius:5px;padding:5px;font-size:10px;font-weight:800;";
-        bCp.onclick = () => browser.runtime.sendMessage({ type: "COPY_TEXT", label: "MP4 Link #" + (i+1), text: v }).catch(() => {});
-
+        bCp.onclick = () => browser.runtime.sendMessage({ type: "COPY_TEXT", label: "Playable MP4 #" + (i+1), text: v }).catch(() => {});
         const bDl = document.createElement("button");
         bDl.textContent = "📥 DL";
         bDl.style.cssText = "background:#10B981;color:#000;border:0;border-radius:5px;padding:5px 8px;font-size:10px;font-weight:800;";
         bDl.onclick = () => browser.runtime.sendMessage({ type: "DOWNLOAD_URL", url: v }).catch(() => {});
-
-        row.appendChild(bCp); row.appendChild(bDl);
-        box.appendChild(row);
+        row.appendChild(bCp); row.appendChild(bDl); box.appendChild(row);
       });
     };
 
@@ -833,8 +905,7 @@ cat << 'BK_EOF_APP_SRC_MAIN_ASSETS_ANTIBSR_EXT_CONTENT_JS' > "$ROOT/app/src/main
     };
     document.getElementById("_ui_sc").oninput = () => {
       const sc = parseFloat(document.getElementById("_ui_sc").value);
-      wrap.style.transform = `scale(${sc})`;
-      localStorage.setItem("_absr_ui_pref", JSON.stringify({ scale: sc, opacity: 0.95 }));
+      wrap.style.transform = `scale(${sc})`; localStorage.setItem("_absr_ui_pref", JSON.stringify({ scale: sc, opacity: 0.95 }));
     };
   }
 
@@ -1137,7 +1208,10 @@ public class BrowserActivity extends Activity {
             if (startUrl.isEmpty()) startUrl = "https://x.com";
             createTab("Home", startUrl, true);
         } else {
-            for (GeckoSession s : activeSession.tabs) bindDelegates(s);
+            for (GeckoSession s : activeSession.tabs) {
+                bindDelegates(s);
+                if (!s.isOpen()) s.open(runtime);
+            }
             switchTab(activeSession.activeTabIdx);
         }
         renderShortcuts();
@@ -1472,7 +1546,14 @@ public class BrowserActivity extends Activity {
         lay.addView(menuCardRow(
             menuCard("🧹 Clear Profile", "#EA580C", "#9A3412", v -> {
                 runtime.getStorageController().clearDataForSessionContext("absr_" + profile.optString("id"));
-                Toast.makeText(this, "Profile cleared 🧹", Toast.LENGTH_SHORT).show();
+                try {
+                    String newUa = ProfileStore.generateRandomFirefoxUA();
+                    profile.put("fp_mode", "custom"); profile.put("ua", newUa);
+                    ProfileStore.updateProfileFields(getApplicationContext(), profile.optString("id"), new JSONObject().put("fp_mode", "custom").put("ua", newUa));
+                    s.getSettings().setUserAgentOverride(newUa);
+                    SessionManager.postToExt(new JSONObject().put("cmd", "DEEP_CLEAR_X").put("profileId", profile.optString("id")));
+                } catch (Exception ignored) {}
+                Toast.makeText(this, "🧹 Deep Data Clear + Fresh UA ✅ (নতুন IP নিতে Airplane Mode ON/OFF দাও)", Toast.LENGTH_LONG).show();
                 s.loadUri("https://x.com"); dlg.dismiss();
             }),
             menuCard("✕ Close Menu", "#334155", "#1E293B", v -> dlg.dismiss())
@@ -1599,7 +1680,7 @@ public class BrowserActivity extends Activity {
     }
 
     private void showQuickUaSwitcher() {
-        String[] opts = {"🎲 Rotate Updated Firefox UA", "🟢 Pure Native Device UA", "🖥️ Toggle Desktop Mode", "✏️ Custom UA"};
+        String[] opts = {"🎲 Rotate Fresh Updated Firefox UA", "🔄 Rotate + Deep Clear X Session", "🖥️ Toggle Desktop Mode", "✏️ Custom Firefox UA"};
         new AlertDialog.Builder(this).setTitle("🎭 UA Switcher").setItems(opts, (d, w) -> {
             if (activeSession == null || activeSession.tabs.isEmpty()) return;
             GeckoSession s = activeSession.tabs.get(activeSession.activeTabIdx);
@@ -1610,8 +1691,14 @@ public class BrowserActivity extends Activity {
                     ProfileStore.updateProfileFields(getApplicationContext(), profile.optString("id"), new JSONObject().put("fp_mode", "custom").put("ua", ua));
                     s.getSettings().setUserAgentOverride(ua); s.reload(); Toast.makeText(this, "🎲 UA Changed ✅", Toast.LENGTH_SHORT).show();
                 } else if (w == 1) {
-                    profile.put("fp_mode", "native"); ProfileStore.updateProfileById(getApplicationContext(), profile.optString("id"), "fp_mode", "native", null);
-                    s.getSettings().setUserAgentOverride(null); s.reload();
+                    String ua2 = ProfileStore.generateRandomFirefoxUA();
+                    profile.put("fp_mode", "custom"); profile.put("ua", ua2);
+                    ProfileStore.updateProfileFields(getApplicationContext(), profile.optString("id"), new JSONObject().put("fp_mode", "custom").put("ua", ua2));
+                    s.getSettings().setUserAgentOverride(ua2);
+                    runtime.getStorageController().clearDataForSessionContext("absr_" + profile.optString("id"));
+                    SessionManager.postToExt(new JSONObject().put("cmd", "DEEP_CLEAR_X").put("profileId", profile.optString("id")));
+                    s.loadUri("https://x.com/i/flow/login");
+                    Toast.makeText(this, "🧹 Deep Cleared + Fresh Firefox UA ✅", Toast.LENGTH_LONG).show();
                 } else if (w == 2) {
                     activeSession.desktopMode = !activeSession.desktopMode;
                     s.getSettings().setUserAgentMode(activeSession.desktopMode ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP : GeckoSessionSettings.USER_AGENT_MODE_MOBILE);
@@ -2203,8 +2290,10 @@ public class MainActivity extends Activity {
         if (sp != null && sp.getBoolean("ui_sound", true)) {
             try { v.playSoundEffect(SoundEffectConstants.CLICK); } catch (Exception ignored) {}
         }
-        v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(65).withEndAction(() ->
-            v.animate().scaleX(1f).scaleY(1f).setDuration(90).start()
+        v.animate().scaleX(0.92f).scaleY(0.92f).rotation(-1.2f).setDuration(65).withEndAction(() ->
+            v.animate().scaleX(1.03f).scaleY(1.03f).rotation(1.2f).setDuration(75).withEndAction(() ->
+                v.animate().scaleX(1f).scaleY(1f).rotation(0f).setDuration(70).start()
+            ).start()
         ).start();
     }
 
@@ -2276,6 +2365,7 @@ public class MainActivity extends Activity {
         buildRootShell();
         askEssentialPerms();
         AppPaths.getHotPatchFile(this);
+        if (!sp.getBoolean("asked_battery_once", false)) { sp.edit().putBoolean("asked_battery_once", true).apply(); requestBatteryIgnore(); }
     }
 
     private void installGlobalCrashGuard() {
@@ -2644,7 +2734,9 @@ public class MainActivity extends Activity {
 
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(card3DBox(isSel ? accent() : (running ? "#00E676" : borderCard()), cardRadius));
+            String[] neonPalette = {"#00E5FF", "#A855F7", "#00E676", "#F59E0B", "#EC4899", "#38BDF8"};
+            String neonStroke = isSel ? "#FACC15" : (running ? "#00E676" : neonPalette[i % neonPalette.length]);
+            card.setBackground(card3DBox(neonStroke, cardRadius));
             if (Build.VERSION.SDK_INT >= 21) card.setElevation(dp(running ? 8 : 4));
             card.setPadding(dp(11), dp(padV), dp(10), dp(padV));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -2792,7 +2884,7 @@ public class MainActivity extends Activity {
             }
             Intent in = new Intent(this, BrowserActivity.class);
             in.setData(Uri.parse("antibsr://profile/" + p.optString("id")));
-            in.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+            in.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
             in.putExtra("profile_json", p.toString()); startActivity(in);
         } catch (Exception e) { ProfileStore.logBug(this, "OPEN_ERR", e.toString()); }
     }
@@ -2869,7 +2961,8 @@ public class MainActivity extends Activity {
         contentContainer.addView(actionCard("🔍 4-API X Live Checker", "Check LIVE vs SUSPENDED", v -> run4ApiXChecker(null)));
         contentContainer.addView(actionCard("📄 Export All to CSV (Google Sheets)", "Export credentials & tokens", v -> exportCsvList(null)));
         contentContainer.addView(actionCard("🗑️ Trash Bin (" + trash.length() + ")", "Restore or Empty Trash", v -> showTrashDialog()));
-        contentContainer.addView(actionCard("🔋 Background Power Mode", "Prevent OS from killing running profiles", v -> requestBatteryIgnore()));
+        contentContainer.addView(actionCard("🩺 Auto Bug Solver (1-Tap Self-Heal)", "নষ্ট প্রোফাইল, ফাঁকা UA, আটকে যাওয়া সেশন ও ব্যাটারি অপ্টিমাইজেশন অটো ফিক্স করো", v -> runAutoBugSolver()));
+        contentContainer.addView(actionCard("🔋 Background Power Mode (No Crash)", "ফোন যেন ব্যাকগ্রাউন্ডে ব্রাউজার কিল না করে (অন করা মাস্ট!)", v -> requestBatteryIgnore()));
     }
 
     private LinearLayout actionCard(String title, String sub, View.OnClickListener click) {
@@ -2887,14 +2980,14 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         LinearLayout lay = new LinearLayout(this); lay.setOrientation(LinearLayout.VERTICAL); lay.setPadding(dp(16), dp(12), dp(16), dp(12));
         final Spinner spPre = new Spinner(this);
-        spPre.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"🎲 Unique Updated Firefox UA", "🟢 Pure Native Device UA"}));
+        spPre.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"🎲 Unique Updated Firefox UA (Recommended)", "🔄 Fresh Random Firefox UA Rotate"}));
         final EditText etUrl = mkEdit("Start URL", sp.getString("global_start_url", "https://x.com"));
         final CheckBox cbW = new CheckBox(this); cbW.setText("Block WebRTC Leak"); cbW.setChecked(sp.getBoolean("global_webrtc_off", true));
         final CheckBox cbA = new CheckBox(this); cbA.setText("Built-in AdBlock"); cbA.setChecked(sp.getBoolean("global_adblock", false));
         final CheckBox cbD = new CheckBox(this); cbD.setText("Floating 2.1 Dock"); cbD.setChecked(sp.getBoolean("global_dock_on", true));
         lay.addView(spPre); lay.addView(etUrl); lay.addView(cbW); lay.addView(cbA); lay.addView(cbD); sv.addView(lay);
         new AlertDialog.Builder(this).setTitle("🌐 Master Global Control").setView(sv).setPositiveButton("Apply All", (d, w) -> {
-            String mode = spPre.getSelectedItemPosition() == 0 ? "custom" : "native";
+            String mode = "custom";
             sp.edit().putString("global_start_url", etUrl.getText().toString().trim()).putBoolean("global_webrtc_off", cbW.isChecked()).putBoolean("global_adblock", cbA.isChecked()).putBoolean("global_dock_on", cbD.isChecked()).apply();
             int c = ProfileStore.applyMasterGlobalToAll(this, mode, cbD.isChecked(), etUrl.getText().toString().trim(), false);
             profiles = ProfileStore.loadProfiles(this); renderActiveTab(); Toast.makeText(this, c + " profiles updated ✅", Toast.LENGTH_SHORT).show();
@@ -2909,7 +3002,8 @@ public class MainActivity extends Activity {
         lay.addView(bP); lay.addView(etWs); lay.addView(etDl);
         new AlertDialog.Builder(this).setTitle("📂 Paths").setView(lay).setPositiveButton("Save", (d, w) -> {
             sp.edit().putString("path_workspace", etWs.getText().toString().trim()).putString("path_download_sub", etDl.getText().toString().trim()).apply();
-            AppPaths.getHotPatchFile(this); renderActiveTab();
+            AppPaths.getHotPatchFile(this);
+        if (!sp.getBoolean("asked_battery_once", false)) { sp.edit().putBoolean("asked_battery_once", true).apply(); requestBatteryIgnore(); } renderActiveTab();
         }).setNegativeButton("Cancel", null).show();
     }
 
@@ -3004,7 +3098,7 @@ public class MainActivity extends Activity {
 
     private void showBulkEditSelectedDialog() {
         if (selectedIds.isEmpty()) return;
-        String[] actions = {"🌐 Assign Proxies", "🎲 Rotate Firefox UA", "📁 Move Folder", "🔍 4-API Check", "📄 Export CSV", "🗑️ Move to Trash", "🍪 Bulk Assign auth_token", "🔗 Bulk Start URL", "📌 Bulk Pin/Unpin", "🟢 Bulk Reset to Native UA"};
+        String[] actions = {"🌐 Assign Proxies", "🎲 Rotate Firefox UA", "📁 Move Folder", "🔍 4-API Check", "📄 Export CSV", "🗑️ Move to Trash", "🍪 Bulk Assign auth_token", "🔗 Bulk Start URL", "📌 Bulk Pin/Unpin", "🔄 Bulk Deep Clear & Rotate UA"};
         new AlertDialog.Builder(this).setTitle("⚡ Bulk Edit (" + selectedIds.size() + ")").setItems(actions, (d, w) -> {
             if (w == 0) {
                 final EditText et = new EditText(this); et.setHint("1 proxy per line"); et.setMinLines(4);
@@ -3356,6 +3450,28 @@ public class MainActivity extends Activity {
                     .putString("ai_url", etUrl.getText().toString().trim()).apply();
                 Toast.makeText(this, "Online AI Saved for ALL Profiles ✅", Toast.LENGTH_LONG).show();
             }).setNegativeButton("Cancel", null).show();
+    }
+
+
+    private void runAutoBugSolver() {
+        int fixed = 0;
+        for (int i = 0; i < profiles.length(); i++) {
+            try {
+                JSONObject o = profiles.getJSONObject(i);
+                if (o.optString("id").isEmpty()) { o.put("id", "P_FIX_" + System.currentTimeMillis() + "_" + i); fixed++; }
+                if (!"custom".equals(o.optString("fp_mode")) || o.optString("ua").isEmpty()) {
+                    o.put("fp_mode", "custom");
+                    o.put("ua", ProfileStore.generateRandomFirefoxUA());
+                    fixed++;
+                }
+                profiles.put(i, o);
+            } catch (Exception ignored) {}
+        }
+        ProfileStore.saveProfiles(this, profiles);
+        AppPaths.getHotPatchFile(this);
+        renderActiveTab();
+        Toast.makeText(this, "🩺 Auto Bug Solver সম্পন্ন ✅ (Fixed: " + fixed + " items!)", Toast.LENGTH_LONG).show();
+        requestBatteryIgnore();
     }
 
 }
