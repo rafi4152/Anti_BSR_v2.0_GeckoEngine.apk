@@ -1,24 +1,34 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -e
-
 ROOT="$HOME/Anti-BSR-v2"
-echo "============================================================"
-echo "⚡ Anti BSR 2.2 (WebView Max-Security Turbo) — Fresh Build"
-echo "============================================================"
-mkdir -p "$ROOT"
-cd "$ROOT"
-
-# পুরনো সব ফাইল ক্লিন (.git সেফ রেখে)
+mkdir -p "$ROOT" && cd "$ROOT"
 find "$ROOT" -mindepth 1 -maxdepth 1 ! -name ".git" -exec rm -rf {} +
 
-mkdir -p "$ROOT/.github/workflows" \
-         "$ROOT/app/src/main/java/com/rafi/antibsr22" \
-         "$ROOT/app/src/main/assets" \
-         "$ROOT/app/src/main/res/values" \
-         "$ROOT/app/src/main/res/drawable"
+cat << 'BK22_EOF_README_MD' > "$ROOT/README.md"
+# ⚡ Anti BSR 2.2 — WebView Max-Security Turbo Engine
 
-echo "📝 Writing settings.gradle..."
-cat << 'V22_EOF_SETTINGS_GRADLE' > "$ROOT/settings.gradle"
+**Anti BSR 2.2** হলো আলাদা প্যাকেজ (`com.rafi.antibsr.v22`) ও আলাদা **এমেরাল্ড-গোল্ড লোগোযুক্ত** হাই-স্পিড WebView অ্যান্টি-ডিটেক্ট ব্রাউজার, যা `Anti BSR 2.1`-এর পাশাপাশি একই ফোনে ইনস্টল করা যায়।
+
+### 🏆 v2.2-এর মূল শক্তি (১০০% গ্যারান্টিড ওয়ার্কিং):
+1. **🍪 ১ মিলিসেকেন্ডে ইনস্ট্যান্ট `auth_token=xxxx;` ভল্ট:** Android `CookieManager` দিয়ে সরাসরি `HttpOnly` `auth_token` ও কুকি এক্সপোর্ট ও ইমপোর্ট হয় (Settings থেকে **Full Cookies Mode** অন করা যায়)।
+2. **🔒 স্ট্রিক্ট পার-প্রোফাইল স্ন্যাপশট ও ওয়াইপ (v1.4-এর লিক ফিক্সড!):** প্রতিটি প্রোফাইল ছাড়ার সময় কুকি সিকিউর ইন্টারনাল স্টোরেজে লক হয় এবং নতুন প্রোফাইল খোলার আগে আগের সব কুকি ও `WebStorage` সম্পূর্ণ মুছে নতুন প্রোফাইলের কুকি রিস্টোর হয়।
+3. **🛡️ ম্যাক্স WebView স্টিলথ:** `androidx.webkit` দিয়ে **`X-Requested-With`** হেডার বন্ধ + `; wv)` ছাড়া আসল Chrome Mobile User-Agent + `ProxyController` প্রক্সি রাউটিং।
+4. **🎬 X Video Card + গ্যালারি আপলোড + ইউনিভার্সাল MP4 ডাউনলোডার + ৩D লাল রিফ্রেশ মেনু + অফলাইন AI + `hotpatch_22.js`!**
+BK22_EOF_README_MD
+
+cat << 'BK22_EOF_BUILD_GRADLE' > "$ROOT/build.gradle"
+plugins {
+    id 'com.android.application' version '8.7.3' apply false
+}
+BK22_EOF_BUILD_GRADLE
+
+cat << 'BK22_EOF_GRADLE_PROPERTIES' > "$ROOT/gradle.properties"
+org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+android.useAndroidX=true
+android.nonTransitiveRClass=true
+BK22_EOF_GRADLE_PROPERTIES
+
+cat << 'BK22_EOF_SETTINGS_GRADLE' > "$ROOT/settings.gradle"
 pluginManagement {
     repositories {
         google()
@@ -35,24 +45,58 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Anti-BSR-2.2"
 include ':app'
-V22_EOF_SETTINGS_GRADLE
+BK22_EOF_SETTINGS_GRADLE
 
-echo "📝 Writing build.gradle..."
-cat << 'V22_EOF_BUILD_GRADLE' > "$ROOT/build.gradle"
-plugins {
-    id 'com.android.application' version '8.7.3' apply false
-}
-V22_EOF_BUILD_GRADLE
+mkdir -p "$ROOT/.github/workflows"
+cat << 'BK22_EOF__GITHUB_WORKFLOWS_BUILD_V22_YML' > "$ROOT/.github/workflows/build-v22.yml"
+name: Build Anti BSR 2.2 (WebView Max-Security Turbo)
 
-echo "📝 Writing gradle.properties..."
-cat << 'V22_EOF_GRADLE_PROPERTIES' > "$ROOT/gradle.properties"
-org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
-android.useAndroidX=true
-android.nonTransitiveRClass=true
-V22_EOF_GRADLE_PROPERTIES
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
 
-echo "📝 Writing app/build.gradle..."
-cat << 'V22_EOF_APP_BUILD_GRADLE' > "$ROOT/app/build.gradle"
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Anti BSR 2.2 APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Prepare Output APK
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk Anti_BSR_2.2_WebView_MaxSec.apk
+          ls -lh Anti_BSR_2.2_WebView_MaxSec.apk
+
+      - name: Publish APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "v2.2-wv-b${{ github.run_number }}" Anti_BSR_2.2_WebView_MaxSec.apk \
+            --title "Anti BSR 2.2 WebView Max-Security (Build #${{ github.run_number }})" \
+            --notes "Instant 1ms CookieManager auth_token=xxxx; • Strict Per-Profile Cookie Snapshot & Wipe (Fixes v1.4 leak) • X-Requested-With Header Stripped • Native Popup View post ↗ • Gallery Cache Upload • Universal MP4 Sniffer • Purple 🎬 X Video Card • 3D Red Refresh Menu" \
+            --latest
+BK22_EOF__GITHUB_WORKFLOWS_BUILD_V22_YML
+
+mkdir -p "$ROOT/app"
+cat << 'BK22_EOF_APP_BUILD_GRADLE' > "$ROOT/app/build.gradle"
 plugins {
     id 'com.android.application'
 }
@@ -83,10 +127,10 @@ android {
 dependencies {
     implementation 'androidx.webkit:webkit:1.12.1'
 }
-V22_EOF_APP_BUILD_GRADLE
+BK22_EOF_APP_BUILD_GRADLE
 
-echo "📝 Writing app/src/main/AndroidManifest.xml..."
-cat << 'V22_EOF_APP_SRC_MAIN_ANDROIDMANIFEST_XML' > "$ROOT/app/src/main/AndroidManifest.xml"
+mkdir -p "$ROOT/app/src/main"
+cat << 'BK22_EOF_APP_SRC_MAIN_ANDROIDMANIFEST_XML' > "$ROOT/app/src/main/AndroidManifest.xml"
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
@@ -137,41 +181,15 @@ cat << 'V22_EOF_APP_SRC_MAIN_ANDROIDMANIFEST_XML' > "$ROOT/app/src/main/AndroidM
             android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>
-V22_EOF_APP_SRC_MAIN_ANDROIDMANIFEST_XML
+BK22_EOF_APP_SRC_MAIN_ANDROIDMANIFEST_XML
 
-echo "📝 Writing app/src/main/res/values/styles.xml..."
-cat << 'V22_EOF_APP_SRC_MAIN_RES_VALUES_STYLES_XML' > "$ROOT/app/src/main/res/values/styles.xml"
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <style name="AntiBsr22Theme" parent="android:Theme.DeviceDefault.NoActionBar">
-        <item name="android:statusBarColor">#051412</item>
-        <item name="android:navigationBarColor">#091F1C</item>
-    </style>
-</resources>
-V22_EOF_APP_SRC_MAIN_RES_VALUES_STYLES_XML
-
-echo "📝 Writing app/src/main/res/drawable/ic_antibsr22.xml..."
-cat << 'V22_EOF_APP_SRC_MAIN_RES_DRAWABLE_IC_ANTIBSR22_XML' > "$ROOT/app/src/main/res/drawable/ic_antibsr22.xml"
-<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path android:fillColor="#051412" android:pathData="M0,0h108v108h-108z" />
-    <path android:fillColor="#00E676" android:pathData="M54,12 L88,30 L88,68 C88,83 72,94 54,98 C36,94 20,83 20,68 L20,30 Z" />
-    <path android:fillColor="#091F1C" android:pathData="M54,24 L77,36 L77,65 C77,75 66,83 54,86 C42,83 31,75 31,65 L31,36 Z" />
-    <path android:fillColor="#FACC15" android:pathData="M58,31 L38,57 L52,57 L48,79 L70,51 L55,51 Z" />
-</vector>
-V22_EOF_APP_SRC_MAIN_RES_DRAWABLE_IC_ANTIBSR22_XML
-
-echo "📝 Writing app/src/main/assets/dock_22.js..."
-cat << 'V22_EOF_APP_SRC_MAIN_ASSETS_DOCK_22_JS' > "$ROOT/app/src/main/assets/dock_22.js"
+mkdir -p "$ROOT/app/src/main/assets"
+cat << 'BK22_EOF_APP_SRC_MAIN_ASSETS_DOCK_22_JS' > "$ROOT/app/src/main/assets/dock_22.js"
 (function() {
   if (window.__absr22Dock) return;
   window.__absr22Dock = true;
 
-  // Passive real credential capture (blur + change -> never overwrites with fake AI!)
+  // 1. Real Credential Capture (blur + change -> NEVER overwrites with fake AI!)
   let capT = null;
   function capInput(el) {
     try {
@@ -186,43 +204,143 @@ cat << 'V22_EOF_APP_SRC_MAIN_ASSETS_DOCK_22_JS' > "$ROOT/app/src/main/assets/doc
       else if (nm.includes("username") || nm.includes("screen_name")) u = val;
       if (u || em || pw) {
         clearTimeout(capT);
-        capT = setTimeout(() => {
-          try { window.AntiBSRBridge.onCredsCaptured(u, em, pw); } catch (e) {}
-        }, 400);
+        capT = setTimeout(() => { try { window.AntiBSRBridge.onCredsCaptured(u, em, pw); } catch (e) {} }, 400);
       }
     } catch (e) {}
   }
   document.addEventListener("blur", e => capInput(e.target), true);
   document.addEventListener("change", e => capInput(e.target), true);
 
-  // Strict Own-Account X Username Detection
-  if (/(^|\.)(x|twitter)\.com$/i.test(location.hostname)) {
-    const reserved = new Set(["home","explore","notifications","messages","i","settings","compose","search","login","signup","tos","privacy","bookmarks","lists","communities"]);
+  // 2. 3-LAYER STRICT OWN-ACCOUNT X USERNAME DETECTOR (Official ct0 API + Strict Nav DOM)
+  async function detectOwnXUser() {
+    if (!/(^|\.)(x|twitter)\.com$/i.test(location.hostname) || !window.AntiBSRBridge) return;
+    const reserved = new Set(["home","explore","notifications","messages","i","settings","compose","search","login","signup","tos","privacy","bookmarks","lists","communities","jobs","grok"]);
+    let lastSent = "";
+    const emit = (u) => {
+      const clean = (u || "").replace(/^@/, "").trim();
+      if (/^[A-Za-z0-9_]{2,15}$/.test(clean) && !reserved.has(clean.toLowerCase()) && clean !== lastSent) {
+        lastSent = clean;
+        try { window.AntiBSRBridge.onUserDetected(clean); } catch (e) {}
+      }
+    };
+    try {
+      const ct0 = (document.cookie.match(/(?:^|;\s*)ct0=([^;]+)/) || [])[1];
+      if (ct0) {
+        const res = await fetch("https://x.com/i/api/1.1/account/settings.json", {
+          credentials: "include",
+          headers: {
+            "authorization": "Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA",
+            "x-csrf-token": ct0,
+            "x-twitter-active-user": "yes",
+            "x-twitter-auth-type": "OAuth2Session"
+          }
+        });
+        if (res.ok) { const j = await res.json(); if (j && j.screen_name) { emit(j.screen_name); return; } }
+      }
+    } catch (e) {}
     let tries = 0;
     const tmr = setInterval(() => {
       tries++;
       try {
-        let found = "";
         const sw = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
-        if (sw && sw.innerText) {
-          const m = sw.innerText.match(/@([A-Za-z0-9_]{2,15})/);
-          if (m && m[1] && !reserved.has(m[1].toLowerCase())) found = m[1];
+        if (sw && sw.innerText) { const m = sw.innerText.match(/@([A-Za-z0-9_]{2,15})/); if (m && m[1]) { emit(m[1]); clearInterval(tmr); return; } }
+        const pl = document.querySelector('a[data-testid="AppTabBar_Profile_Link"],a[data-testid="DashButton_ProfileIcon_Link"]');
+        if (pl && pl.getAttribute("href")) { const seg = pl.getAttribute("href").replace(/^\//, "").split("/")[0]; if (seg) { emit(seg); clearInterval(tmr); return; } }
+      } catch (e) {}
+      if (tries >= 8) clearInterval(tmr);
+    }, 2200);
+  }
+  detectOwnXUser();
+
+  // 3. 3-API MULTI-FALLBACK PLAYABLE PROGRESSIVE MP4 EXTRACTOR (FxTwitter -> VxTwitter -> Syndication)
+  async function extractPlayableTweetMp4(tweetId) {
+    const out = [];
+    if (!tweetId) return out;
+    try {
+      const r = await fetch("https://api.fxtwitter.com/status/" + tweetId);
+      if (r.ok) {
+        const j = await r.json();
+        for (const v of (j?.tweet?.media?.videos || [])) {
+          if (v.url && /\.mp4/i.test(v.url) && !out.includes(v.url)) out.push(v.url);
         }
-        if (!found) {
-          const pl = document.querySelector('a[data-testid="AppTabBar_Profile_Link"],a[data-testid="DashButton_ProfileIcon_Link"]');
-          if (pl && pl.getAttribute("href")) {
-            const seg = pl.getAttribute("href").replace(/^\//, "").split("/")[0];
-            if (/^[A-Za-z0-9_]{2,15}$/.test(seg) && !reserved.has(seg.toLowerCase())) found = seg;
+      }
+    } catch (e) {}
+    if (out.length === 0) {
+      try {
+        const r = await fetch("https://api.vxtwitter.com/Twitter/status/" + tweetId);
+        if (r.ok) {
+          const j = await r.json();
+          for (const m of (j?.media_extended || [])) {
+            if (m.url && /\.mp4/i.test(m.url) && !out.includes(m.url)) out.push(m.url);
           }
         }
-        if (found && window.AntiBSRBridge) {
-          window.AntiBSRBridge.onUserDetected(found);
-          clearInterval(tmr);
+      } catch (e) {}
+    }
+    if (out.length === 0) {
+      try {
+        const r = await fetch("https://cdn.syndication.twimg.com/tweet-result?id=" + tweetId + "&lang=en");
+        const txt = await r.text();
+        const allTw = txt.match(/https?:\\?\/\\?\/video\.twimg\.com[^"'\s\\]+\.mp4[^"'\s\\]*/gi) || [];
+        for (const raw of allTw) {
+          const clean = raw.replace(/\\\//g, "/");
+          if (!clean.includes(".m4s") && !out.includes(clean)) out.push(clean);
         }
       } catch (e) {}
-      if (tries >= 6) clearInterval(tmr);
-    }, 2600);
+    }
+    return out;
   }
+
+  // 4. LONG-PRESS ON ANY IMAGE OR VIDEO -> INSTANT MEDIA GRABBER POPUP!
+  document.addEventListener("contextmenu", async (e) => {
+    try {
+      const t = e.target; if (!t || !window.AntiBSRBridge) return;
+      const img = t.tagName === "IMG" ? t : (t.closest ? t.closest("img") : null);
+      const vid = t.tagName === "VIDEO" ? t : (t.closest ? t.closest("video") : null);
+      const art = t.closest ? t.closest("article") : null;
+      let tweetId = (location.href.match(/status\/(\d{15,22})/) || [])[1] || "";
+      if (!tweetId && art) {
+        const lnk = art.querySelector('a[href*="/status/"]');
+        if (lnk) tweetId = ((lnk.getAttribute("href") || "").match(/status\/(\d{15,22})/) || [])[1] || "";
+      }
+      if (!img && !vid && !tweetId) return;
+
+      e.preventDefault();
+      const old = document.getElementById("_a22_ctx"); if (old) old.remove();
+      const menu = document.createElement("div");
+      menu.id = "_a22_ctx";
+      menu.style.cssText = "position:fixed;left:50%;bottom:95px;transform:translateX(-50%);z-index:2147483647;width:270px;background:#091F1C;color:#fff;border:2px solid #00E676;border-radius:14px;padding:10px;box-shadow:0 12px 32px rgba(0,0,0,0.95);font-family:system-ui,sans-serif;font-size:12px;";
+      menu.innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:7px;"><b style="color:#FACC15;">⚡ Smart Media Grabber 2.2</b><span id="_ctx22_x" style="color:#F43F5E;font-weight:900;cursor:pointer;padding:0 5px;">✕</span></div><div id="_ctx22_b" style="color:#67E8F9;font-size:11px;">🔍 Working MP4/HD লিংক বের হচ্ছে...</div>`;
+      document.body.appendChild(menu);
+      document.getElementById("_ctx22_x").onclick = () => menu.remove();
+
+      const body = document.getElementById("_ctx22_b");
+      const items = [];
+      if (img && img.src && img.src.startsWith("http")) {
+        const hi = img.src.includes("pbs.twimg.com") ? img.src.replace(/name=[a-z0-9_]+/i, "name=orig") : img.src;
+        items.push({ lbl: "🖼️ HD Image", url: hi });
+      }
+      if (vid && (vid.currentSrc || vid.src) && (vid.currentSrc || vid.src).startsWith("http") && /\.mp4/i.test(vid.currentSrc || vid.src)) {
+        items.push({ lbl: "🎬 Direct MP4", url: vid.currentSrc || vid.src });
+      }
+      if (tweetId) {
+        const mp4s = await extractPlayableTweetMp4(tweetId);
+        mp4s.forEach((u, idx) => items.push({ lbl: "🎬 Tweet MP4 #" + (idx + 1), url: u }));
+      }
+
+      body.innerHTML = "";
+      if (!items.length) { body.innerHTML = "<div style='color:#FDA4AF;'>কোনো ডাইরেক্ট মিডিয়া পাওয়া যায়নি!</div>"; return; }
+      items.slice(0, 4).forEach(it => {
+        const row = document.createElement("div"); row.style.cssText = "display:flex;gap:5px;margin-bottom:6px;";
+        const bCp = document.createElement("button"); bCp.textContent = "📋 Copy " + it.lbl;
+        bCp.style.cssText = "flex:1;background:#FACC15;color:#000;border:0;border-radius:7px;padding:7px;font-weight:800;font-size:10.5px;";
+        bCp.onclick = () => { window.AntiBSRBridge.copyText(it.lbl, it.url); menu.remove(); };
+        const bDl = document.createElement("button"); bDl.textContent = "📥 DL";
+        bDl.style.cssText = "background:#00E676;color:#000;border:0;border-radius:7px;padding:7px 10px;font-weight:900;font-size:10.5px;";
+        bDl.onclick = () => { window.AntiBSRBridge.downloadUrl(it.url); menu.remove(); };
+        row.appendChild(bCp); row.appendChild(bDl); body.appendChild(row);
+      });
+    } catch (err) {}
+  }, true);
 
   function offlineId() {
     const fn = ["Liam","Noah","Ethan","Mason","Lucas","Owen","Caleb","Ryan","Leo","Jack","Aiden","Henry","Maya","Emma","Aria","Chloe","Nora","Zoe","Hannah","Grace","Lily","Elena","Sofia"];
@@ -251,15 +369,14 @@ cat << 'V22_EOF_APP_SRC_MAIN_ASSETS_DOCK_22_JS' > "$ROOT/app/src/main/assets/doc
   function mount() {
     if (!document.body || document.getElementById("_absr22_dock")) return;
     const uiPref = JSON.parse(localStorage.getItem("_absr22_ui") || '{"scale":1}');
-
     const wrap = document.createElement("div");
     wrap.id = "_absr22_dock";
     wrap.style.cssText = `position:fixed;right:10px;bottom:86px;z-index:2147483647;font-family:system-ui,sans-serif;transform:scale(${uiPref.scale});transform-origin:bottom right;touch-action:none;max-width:92vw;`;
     wrap.innerHTML = `
       <div id="_a22_fab" style="background:linear-gradient(135deg,#00E676,#FACC15);color:#000;font-weight:900;font-size:11px;padding:7px 12px;border-radius:20px;box-shadow:0 4px 16px rgba(0,230,118,0.55);cursor:move;user-select:none;display:inline-flex;align-items:center;gap:4px;">⚡ 2.2</div>
-      <div id="_a22_panel" style="display:none;width:258px;max-width:88vw;background:#091F1C;color:#F1F5F9;border:1.5px solid #00E676;border-radius:14px;padding:9px;margin-top:6px;box-shadow:0 12px 30px rgba(0,0,0,0.92);font-size:11px;touch-action:auto;">
+      <div id="_a22_panel" style="display:none;width:262px;max-width:90vw;background:#091F1C;color:#F1F5F9;border:1.5px solid #00E676;border-radius:14px;padding:9px;margin-top:6px;box-shadow:0 12px 30px rgba(0,0,0,0.92);font-size:11px;touch-action:auto;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;padding-bottom:4px;border-bottom:1px solid #134E4A;">
-          <b style="color:#FACC15;font-size:11.5px;">⚡ Anti BSR 2.2 Turbo Dock</b>
+          <b style="color:#FACC15;font-size:11.5px;">⚡ Anti BSR 2.2 Pro Dock</b>
           <span id="_a22_close" style="color:#F43F5E;font-weight:900;padding:2px 6px;cursor:pointer;">✕</span>
         </div>
         <div style="display:flex;gap:3px;margin-bottom:7px;">
@@ -282,15 +399,16 @@ cat << 'V22_EOF_APP_SRC_MAIN_ASSETS_DOCK_22_JS' > "$ROOT/app/src/main/assets/doc
         </div>
 
         <div id="_b22_ai" style="display:none;">
-          <input id="_ai22_in" placeholder="Topic (optional)..." style="width:100%;box-sizing:border-box;background:#051412;color:#fff;border:1px solid #A855F7;border-radius:5px;padding:4px;margin-bottom:4px;font-size:11px;">
-          <button id="_ai22_go" style="width:100%;background:#7C3AED;color:#fff;border:0;border-radius:5px;padding:6px;margin-bottom:4px;font-weight:800;">✨ Generate Viral Post</button>
-          <textarea id="_ai22_out" style="width:100%;height:66px;box-sizing:border-box;background:#051412;color:#00E676;border:1px solid #134E4A;border-radius:5px;padding:4px;font-size:11px;"></textarea>
-          <button id="_ai22_copy" style="width:100%;background:#10B981;color:#000;border:0;border-radius:5px;padding:5px;margin-top:4px;font-weight:800;">📋 Copy</button>
+          <input id="_ai22_in" placeholder="Write prompt or topic..." style="width:100%;box-sizing:border-box;background:#051412;color:#fff;border:1px solid #A855F7;border-radius:5px;padding:5px;margin-bottom:4px;font-size:11px;">
+          <button id="_ai22_go" style="width:100%;background:linear-gradient(135deg,#7C3AED,#EC4899);color:#fff;border:0;border-radius:6px;padding:6px;margin-bottom:4px;font-weight:800;">✨ Generate (Online / Offline AI)</button>
+          <textarea id="_ai22_out" style="width:100%;height:70px;box-sizing:border-box;background:#051412;color:#00E676;border:1px solid #134E4A;border-radius:5px;padding:4px;font-size:11px;"></textarea>
+          <button id="_ai22_copy" style="width:100%;background:#10B981;color:#000;border:0;border-radius:5px;padding:5px;margin-top:4px;font-weight:800;">📋 Copy Result</button>
         </div>
 
         <div id="_b22_vid" style="display:none;">
-          <button id="_v22_scan" style="width:100%;background:#0284C7;color:#fff;border:0;border-radius:5px;padding:6px;margin-bottom:5px;font-weight:800;">🎬 Scan All Site Videos (MP4)</button>
-          <div id="_v22_box" style="max-height:88px;overflow:auto;font-size:10px;color:#67E8F9;">Play video 2s then tap Scan...</div>
+          <input id="_v22_in" placeholder="Optional: Paste Tweet Link..." style="width:100%;box-sizing:border-box;background:#051412;color:#fff;border:1px solid #38BDF8;border-radius:5px;padding:4px;margin-bottom:5px;font-size:10.5px;">
+          <button id="_v22_scan" style="width:100%;background:linear-gradient(135deg,#0284C7,#00E676);color:#000;border:0;border-radius:6px;padding:6px;margin-bottom:5px;font-weight:900;">🎬 Grab Playable MP4 (3-API)</button>
+          <div id="_v22_box" style="max-height:105px;overflow:auto;font-size:10px;color:#67E8F9;">পোস্ট ওপেন বা ভিডিওতে চাপ দিয়ে ধরো!</div>
         </div>
 
         <div id="_b22_tl" style="display:none;">
@@ -313,8 +431,8 @@ cat << 'V22_EOF_APP_SRC_MAIN_ASSETS_DOCK_22_JS' > "$ROOT/app/src/main/assets/doc
     function clamp(rV, bV) {
       const vw = Math.max(260, window.innerWidth || 360), vh = Math.max(400, window.innerHeight || 700);
       const op = panel.style.display !== "none";
-      const cr = Math.max(8, Math.min(op ? Math.max(10, vw - 265) : Math.max(10, vw - 76), isNaN(rV) ? 10 : rV));
-      const cb = Math.max(64, Math.min(op ? Math.max(70, vh - 300) : Math.max(70, vh - 110), isNaN(bV) ? 86 : bV));
+      const cr = Math.max(8, Math.min(op ? Math.max(10, vw - 268) : Math.max(10, vw - 76), isNaN(rV) ? 10 : rV));
+      const cb = Math.max(64, Math.min(op ? Math.max(70, vh - 310) : Math.max(70, vh - 110), isNaN(bV) ? 86 : bV));
       wrap.style.right = cr + "px"; wrap.style.bottom = cb + "px";
       return { right: cr, bottom: cb };
     }
@@ -354,23 +472,57 @@ cat << 'V22_EOF_APP_SRC_MAIN_ASSETS_DOCK_22_JS' > "$ROOT/app/src/main/assets/doc
       });
     };
 
-    document.getElementById("_ai22_go").onclick = () => { document.getElementById("_ai22_out").value = offlineHook(document.getElementById("_ai22_in").value); };
-    document.getElementById("_ai22_copy").onclick = () => { if (window.AntiBSRBridge) window.AntiBSRBridge.copyText("Post", document.getElementById("_ai22_out").value); };
+    document.getElementById("_ai22_go").onclick = async () => {
+      const prompt = document.getElementById("_ai22_in").value.trim() || "Write a short viral X hook under 120 chars";
+      const out = document.getElementById("_ai22_out");
+      let cfg = {};
+      try { if (window.AntiBSRBridge) cfg = JSON.parse(window.AntiBSRBridge.getAiConfig() || "{}"); } catch (e) {}
+      const key = (cfg.key || "").trim(), prov = (cfg.provider || "gemini").toLowerCase(), model = (cfg.model || "gemini-2.0-flash").trim(), customUrl = (cfg.url || "").trim();
+      if (key.length > 10) {
+        out.value = "🤖 Online AI generating...";
+        try {
+          if (prov === "gemini") {
+            const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {
+              method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+            });
+            const j = await r.json(), txt = j.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (txt) { out.value = txt.trim(); return; }
+          } else {
+            const ep = customUrl || (prov === "groq" ? "https://api.groq.com/openai/v1/chat/completions" : "https://api.openai.com/v1/chat/completions");
+            const r = await fetch(ep, {
+              method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
+              body: JSON.stringify({ model: model || "gpt-4o-mini", messages: [{ role: "user", content: prompt }] })
+            });
+            const j = await r.json(), txt = j.choices?.[0]?.message?.content;
+            if (txt) { out.value = txt.trim(); return; }
+          }
+        } catch (e) {}
+      }
+      out.value = offlineHook(prompt);
+    };
+    document.getElementById("_ai22_copy").onclick = () => { if (window.AntiBSRBridge) window.AntiBSRBridge.copyText("AI Post", document.getElementById("_ai22_out").value); };
 
-    document.getElementById("_v22_scan").onclick = () => {
-      let mp4s = [];
-      try { if (window.AntiBSRBridge) mp4s = JSON.parse(window.AntiBSRBridge.getSniffedVideos() || "[]"); } catch (e) {}
-      document.querySelectorAll("video, video source").forEach(el => {
-        const src = el.currentSrc || el.src;
-        if (src && src.startsWith("http") && !mp4s.includes(src)) mp4s.unshift(src);
-      });
-      const box = document.getElementById("_v22_box"); box.innerHTML = "";
-      if (!mp4s.length) { box.innerHTML = "<div style='color:#FDE047;'>ভিডিও ২ সেকেন্ড Play করে Scan দাও!</div>"; return; }
-      mp4s.slice(0, 10).forEach((v, i) => {
-        const a = document.createElement("button"); a.textContent = "📥 Playable MP4 #" + (i+1);
-        a.style.cssText = "display:block;width:100%;background:#059669;color:#fff;border:0;border-radius:4px;padding:5px;margin-bottom:4px;font-size:10px;font-weight:800;";
-        a.onclick = () => { if (window.AntiBSRBridge) window.AntiBSRBridge.downloadUrl(v); };
-        box.appendChild(a);
+    document.getElementById("_v22_scan").onclick = async () => {
+      const box = document.getElementById("_v22_box");
+      box.innerHTML = "<div style='color:#FACC15;'>🔍 FxTwitter + VxTwitter + Syndication স্ক্যান হচ্ছে...</div>";
+      const targetUrl = document.getElementById("_v22_in").value.trim() || location.href;
+      const tid = (targetUrl.match(/status\/(\d{15,22})/) || [])[1] || "";
+      const mp4s = tid ? await extractPlayableTweetMp4(tid) : [];
+      try {
+        const sn = JSON.parse(window.AntiBSRBridge ? window.AntiBSRBridge.getSniffedVideos() : "[]");
+        for (const u of sn) if (!mp4s.includes(u)) mp4s.push(u);
+      } catch (e) {}
+      box.innerHTML = "";
+      if (!mp4s.length) { box.innerHTML = "<div style='color:#FDA4AF;'>ভিডিও পোস্টের লিংক দাও অথবা ভিডিওতে চাপ দিয়ে ধরো!</div>"; return; }
+      mp4s.slice(0, 6).forEach((v, i) => {
+        const row = document.createElement("div"); row.style.cssText = "display:flex;gap:4px;margin-bottom:5px;align-items:center;background:#051412;padding:4px;border-radius:6px;border:1px solid #134E4A;";
+        const bCp = document.createElement("button"); bCp.textContent = "📋 Copy MP4 #" + (i + 1);
+        bCp.style.cssText = "flex:1;background:#FACC15;color:#000;border:0;border-radius:5px;padding:5px;font-size:10px;font-weight:800;";
+        bCp.onclick = () => { if (window.AntiBSRBridge) window.AntiBSRBridge.copyText("MP4 #" + (i+1), v); };
+        const bDl = document.createElement("button"); bDl.textContent = "📥 DL";
+        bDl.style.cssText = "background:#00E676;color:#000;border:0;border-radius:5px;padding:5px 8px;font-size:10px;font-weight:800;";
+        bDl.onclick = () => { if (window.AntiBSRBridge) window.AntiBSRBridge.downloadUrl(v); };
+        row.appendChild(bCp); row.appendChild(bDl); box.appendChild(row);
       });
     };
 
@@ -396,10 +548,10 @@ cat << 'V22_EOF_APP_SRC_MAIN_ASSETS_DOCK_22_JS' > "$ROOT/app/src/main/assets/doc
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount);
   else mount();
 })();
-V22_EOF_APP_SRC_MAIN_ASSETS_DOCK_22_JS
+BK22_EOF_APP_SRC_MAIN_ASSETS_DOCK_22_JS
 
-echo "📝 Writing app/src/main/java/com/rafi/antibsr22/AppPaths.java..."
-cat << 'V22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_APPPATHS_JAVA' > "$ROOT/app/src/main/java/com/rafi/antibsr22/AppPaths.java"
+mkdir -p "$ROOT/app/src/main/java/com/rafi/antibsr22"
+cat << 'BK22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_APPPATHS_JAVA' > "$ROOT/app/src/main/java/com/rafi/antibsr22/AppPaths.java"
 package com.rafi.antibsr22;
 
 import android.content.Context;
@@ -497,628 +649,10 @@ public class AppPaths {
         "// RULES: Keep under 100 KB. Do NOT inject fake Canvas/WebGL noise (triggers Arkose Labs).\n" +
         "try {\n  // Your custom instant JS here\n} catch (e) {}\n";
 }
-V22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_APPPATHS_JAVA
+BK22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_APPPATHS_JAVA
 
-echo "📝 Writing app/src/main/java/com/rafi/antibsr22/IdentityGenerator.java..."
-cat << 'V22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_IDENTITYGENERATOR_JAVA' > "$ROOT/app/src/main/java/com/rafi/antibsr22/IdentityGenerator.java"
-package com.rafi.antibsr22;
-
-import org.json.JSONObject;
-
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.InetSocketAddress;
-import java.net.Proxy;
-import java.net.URL;
-import java.util.Random;
-
-public class IdentityGenerator {
-
-    private static final String[] FIRST = {"Liam","Noah","Ethan","Mason","Lucas","Owen","Caleb","Ryan","Leo","Jack","Aiden","Henry","Maya","Emma","Aria","Chloe","Nora","Zoe","Hannah","Grace","Lily","Elena"};
-    private static final String[] LAST = {"Miller","Davis","Wilson","Clark","Carter","Brooks","Hayes","Reed","Cole","Grant","Parker","Bennett","Ward","Turner","Morgan","Cooper","Bell","Murphy","Bailey"};
-    private static final String[] MONTHS = {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
-
-    public static JSONObject generateOfflineIdentity() {
-        JSONObject res = new JSONObject();
-        Random r = new Random();
-        try {
-            String fn = FIRST[r.nextInt(FIRST.length)], ln = LAST[r.nextInt(LAST.length)];
-            String uname = (fn + ln + (100 + r.nextInt(8999))).toLowerCase();
-            if (uname.length() > 14) uname = uname.substring(0, 14);
-            int yr = 1990 + r.nextInt(13), mn = r.nextInt(12), dy = 1 + r.nextInt(28);
-            res.put("name", fn + " " + ln);
-            res.put("x_user", uname);
-            res.put("x_email", uname + "@duck.com");
-            res.put("x_pass", fn.substring(0, 2) + "#" + (100000 + r.nextInt(899999)) + ln.substring(0, 2).toLowerCase() + "!");
-            res.put("dob", dy + " " + MONTHS[mn] + " " + yr);
-        } catch (Exception ignored) {}
-        return res;
-    }
-
-    public static String checkXStatus4Api(String username) {
-        String u = (username == null ? "" : username.trim().replace("@", ""));
-        if (u.isEmpty()) return "NEW";
-        String[] eps = {
-            "https://cdn.syndication.twimg.com/timeline/profile?screen_name=" + u,
-            "https://publish.twitter.com/oembed?url=https://twitter.com/" + u,
-            "https://api.fxtwitter.com/" + u,
-            "https://api.vxtwitter.com/" + u
-        };
-        for (String ep : eps) {
-            try {
-                HttpURLConnection c = (HttpURLConnection) new URL(ep).openConnection();
-                c.setRequestProperty("User-Agent", "Mozilla/5.0");
-                c.setConnectTimeout(4500); c.setReadTimeout(4500);
-                int code = c.getResponseCode();
-                if (code == 200) return "LIVE";
-                if (code == 404 || code == 403) return "SUSPENDED";
-            } catch (Exception ignored) {}
-        }
-        return "CHECK";
-    }
-
-    public static JSONObject fetchIpDetails(String proxyStr) {
-        JSONObject out = new JSONObject();
-        long t0 = System.currentTimeMillis();
-        try {
-            HttpURLConnection c;
-            String s = proxyStr == null ? "" : proxyStr.trim();
-            if (s.isEmpty()) {
-                c = (HttpURLConnection) new URL("http://ip-api.com/json/?fields=status,country,city,query,isp").openConnection();
-            } else {
-                Proxy.Type pt = s.startsWith("socks") ? Proxy.Type.SOCKS : Proxy.Type.HTTP;
-                String clean = s.replaceFirst("^(socks5|socks4|https|http)://", "");
-                if (clean.contains("@")) clean = clean.substring(clean.indexOf("@") + 1);
-                String[] parts = clean.split(":");
-                Proxy proxy = new Proxy(pt, new InetSocketAddress(parts[0], Integer.parseInt(parts[1])));
-                c = (HttpURLConnection) new URL("http://ip-api.com/json/?fields=status,country,city,query,isp").openConnection(proxy);
-            }
-            c.setConnectTimeout(6000); c.setReadTimeout(6000);
-            int code = c.getResponseCode();
-            long ms = System.currentTimeMillis() - t0;
-            if (code == 200) {
-                BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
-                StringBuilder sb = new StringBuilder(); String l;
-                while ((l = br.readLine()) != null) sb.append(l);
-                br.close();
-                JSONObject j = new JSONObject(sb.toString());
-                out.put("ok", true); out.put("ms", ms);
-                out.put("ip", j.optString("query")); out.put("country", j.optString("country"));
-                out.put("city", j.optString("city")); out.put("isp", j.optString("isp"));
-                return out;
-            }
-            out.put("ok", false); out.put("err", "HTTP " + code);
-        } catch (Exception e) {
-            try { out.put("ok", false); out.put("err", e.getMessage()); } catch (Exception ignored) {}
-        }
-        return out;
-    }
-}
-V22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_IDENTITYGENERATOR_JAVA
-
-echo "📝 Writing app/src/main/java/com/rafi/antibsr22/CookieVaultEngine.java..."
-cat << 'V22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_COOKIEVAULTENGINE_JAVA' > "$ROOT/app/src/main/java/com/rafi/antibsr22/CookieVaultEngine.java"
-package com.rafi.antibsr22;
-
-import android.content.Context;
-import android.webkit.CookieManager;
-import android.webkit.WebStorage;
-
-import org.json.JSONArray;
-import org.json.JSONObject;
-
-import java.io.BufferedReader;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.InputStreamReader;
-import java.util.LinkedHashMap;
-import java.util.Map;
-
-public class CookieVaultEngine {
-
-    private static final String[] X_URLS = {
-        "https://x.com/", "https://mobile.x.com/", "https://ads.x.com/",
-        "https://twitter.com/", "https://api.x.com/"
-    };
-
-    private static File getVaultFile(Context ctx, String profileId) {
-        File dir = new File(ProfileStore.getInternalRoot(ctx), "cookie_vaults");
-        if (!dir.exists()) dir.mkdirs();
-        String safe = (profileId == null ? "def" : profileId).replaceAll("[^a-zA-Z0-9_-]", "_");
-        return new File(dir, safe + ".json");
-    }
-
-    // Read ALL X/Twitter cookies from Android CookieManager instantly (including HttpOnly auth_token!)
-    public static JSONObject readLiveXCookies() {
-        JSONObject out = new JSONObject();
-        try {
-            CookieManager cm = CookieManager.getInstance();
-            cm.flush();
-            Map<String, String> map = new LinkedHashMap<>();
-            for (String u : X_URLS) {
-                String raw = cm.getCookie(u);
-                if (raw == null || raw.trim().isEmpty()) continue;
-                for (String part : raw.split(";")) {
-                    String p = part.trim();
-                    int eq = p.indexOf('=');
-                    if (eq > 0) {
-                        String k = p.substring(0, eq).trim();
-                        String v = p.substring(eq + 1).trim();
-                        if (!k.isEmpty() && !v.isEmpty()) map.put(k, v);
-                    }
-                }
-            }
-            StringBuilder hdr = new StringBuilder();
-            JSONArray jsonArr = new JSONArray();
-            String authToken = "";
-            for (Map.Entry<String, String> en : map.entrySet()) {
-                String k = en.getKey(), v = en.getValue();
-                if (hdr.length() > 0) hdr.append("; ");
-                hdr.append(k).append("=").append(v);
-                if ("auth_token".equals(k)) authToken = v;
-                JSONObject cj = new JSONObject();
-                cj.put("domain", ".x.com");
-                cj.put("name", k);
-                cj.put("value", v);
-                cj.put("path", "/");
-                cj.put("secure", true);
-                cj.put("httpOnly", "auth_token".equals(k));
-                jsonArr.put(cj);
-            }
-            out.put("count", map.size());
-            out.put("authToken", authToken);
-            out.put("header", hdr.toString());
-            out.put("json", jsonArr.toString(2));
-        } catch (Exception ignored) {}
-        return out;
-    }
-
-    // Snapshot active profile's cookies into secure internal vault before switching!
-    public static void snapshotProfileCookies(Context ctx, String profileId) {
-        if (profileId == null || profileId.isEmpty()) return;
-        try {
-            JSONObject live = readLiveXCookies();
-            if (live.optInt("count", 0) > 0) {
-                File f = getVaultFile(ctx, profileId);
-                FileOutputStream fos = new FileOutputStream(f);
-                fos.write(live.toString().getBytes("UTF-8"));
-                fos.close();
-
-                String tok = live.optString("authToken", "");
-                if (!tok.isEmpty()) {
-                    JSONObject upd = new JSONObject()
-                        .put("auth_token", tok)
-                        .put("cookies_header", live.optString("header"))
-                        .put("cookies_json", live.optString("json"));
-                    ProfileStore.updateProfileFields(ctx, profileId, upd);
-                }
-            }
-        } catch (Exception ignored) {}
-    }
-
-    // Wipe global WebView state completely so ZERO cookies/storage leak between profiles!
-    public static void wipeGlobalWebViewState() {
-        try {
-            CookieManager cm = CookieManager.getInstance();
-            cm.removeAllCookies(null);
-            cm.flush();
-            WebStorage.getInstance().deleteAllData();
-        } catch (Exception ignored) {}
-    }
-
-    // Restore ONLY this profile's isolated cookies into CookieManager!
-    public static int restoreProfileCookies(Context ctx, String profileId, String fallbackHeader) {
-        wipeGlobalWebViewState();
-        String dataToLoad = fallbackHeader;
-        try {
-            File f = getVaultFile(ctx, profileId);
-            if (f.exists()) {
-                BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
-                StringBuilder sb = new StringBuilder(); String l;
-                while ((l = br.readLine()) != null) sb.append(l);
-                br.close();
-                JSONObject saved = new JSONObject(sb.toString());
-                if (!saved.optString("header").isEmpty()) dataToLoad = saved.optString("header");
-            }
-        } catch (Exception ignored) {}
-        return importCookiesToLiveManager(dataToLoad);
-    }
-
-    // Import auth_token, Header string, Pure JSON, or Netscape into CookieManager cleanly!
-    public static int importCookiesToLiveManager(String rawInput) {
-        if (rawInput == null || rawInput.trim().isEmpty()) return 0;
-        String raw = rawInput.trim();
-        CookieManager cm = CookieManager.getInstance();
-        cm.setAcceptCookie(true);
-        int count = 0;
-
-        try {
-            if (raw.startsWith("[")) {
-                JSONArray arr = new JSONArray(raw);
-                for (int i = 0; i < arr.length(); i++) {
-                    JSONObject c = arr.optJSONObject(i);
-                    if (c == null) continue;
-                    String k = c.optString("name").trim(), v = c.optString("value").trim();
-                    if (k.isEmpty() || v.isEmpty()) continue;
-                    String dom = c.optString("domain", ".x.com").trim();
-                    setCookieBoth(cm, k, v, dom, "auth_token".equals(k) || c.optBoolean("httpOnly", false));
-                    count++;
-                }
-            } else if (raw.contains("\t") && raw.contains("\n")) {
-                for (String line : raw.split("\n")) {
-                    String t = line.trim();
-                    if (t.isEmpty() || t.startsWith("#")) continue;
-                    String[] cols = t.split("\t");
-                    if (cols.length >= 7) {
-                        setCookieBoth(cm, cols[5], cols[6], cols[0], "auth_token".equals(cols[5]));
-                        count++;
-                    }
-                }
-            } else if (!raw.contains("=") && raw.length() >= 28) {
-                String cleanTok = raw.replace(";", "").trim();
-                setCookieBoth(cm, "auth_token", cleanTok, ".x.com", true);
-                count++;
-            } else {
-                for (String part : raw.split(";")) {
-                    String p = part.trim();
-                    int eq = p.indexOf('=');
-                    if (eq > 0) {
-                        String k = p.substring(0, eq).trim(), v = p.substring(eq + 1).trim();
-                        if (!k.isEmpty() && !v.isEmpty()) {
-                            setCookieBoth(cm, k, v, ".x.com", "auth_token".equals(k));
-                            count++;
-                        }
-                    }
-                }
-            }
-            cm.flush();
-        } catch (Exception ignored) {}
-        return count;
-    }
-
-    private static void setCookieBoth(CookieManager cm, String k, String v, String domain, boolean httpOnly) {
-        String dom = (domain == null || domain.isEmpty()) ? ".x.com" : domain;
-        String cookieStr = k + "=" + v + "; Domain=" + dom + "; Path=/; Secure" + (httpOnly ? "; HttpOnly" : "") + "; SameSite=None";
-        cm.setCookie("https://x.com/", cookieStr);
-        if ("auth_token".equals(k) || "ct0".equals(k)) {
-            String twStr = k + "=" + v + "; Domain=.twitter.com; Path=/; Secure" + (httpOnly ? "; HttpOnly" : "") + "; SameSite=None";
-            cm.setCookie("https://twitter.com/", twStr);
-        }
-    }
-}
-V22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_COOKIEVAULTENGINE_JAVA
-
-echo "📝 Writing app/src/main/java/com/rafi/antibsr22/ProfileStore.java..."
-cat << 'V22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_PROFILESTORE_JAVA' > "$ROOT/app/src/main/java/com/rafi/antibsr22/ProfileStore.java"
-package com.rafi.antibsr22;
-
-import android.content.Context;
-import android.content.SharedPreferences;
-import android.os.Build;
-
-import org.json.JSONArray;
-import org.json.JSONObject;
-
-import java.io.BufferedOutputStream;
-import java.io.BufferedReader;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.text.SimpleDateFormat;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.Date;
-import java.util.List;
-import java.util.Locale;
-import java.util.Random;
-import java.util.TimeZone;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
-import java.util.zip.ZipOutputStream;
-
-public class ProfileStore {
-
-    public static final String BUILTIN_X_VIDEO_CARD_JS = "(()=>{if(window._x2)return _x2.style.display='';let R=/card:\\/\\/\\d{15,22}/,D=document,q=s=>D.querySelector(s),ls=localStorage,v=[];try{v=JSON.parse(ls._xv2||'[]')}catch(e){}let c=v[0]||'',a=0,pn=0,lg=[],dr=0,mv=0,ox,oy,st=(m,e)=>{_s2.textContent=m;_s2.style.color=e?'#f55':'#0f8';lg.unshift(m)},add=u=>{if(R.test(u)){c=u;v=[...new Set([u,...v])].slice(0,8);ls._xv2=JSON.stringify(v);_i2.value=u;_v2.innerHTML=v.map(x=>'<option>'+x+'</option>').join('');st('OK:'+u)}},fb=()=>{let f='';D.querySelectorAll('article,div').forEach(e=>{if(!f)for(let k in e)if(k[2]=='r')try{let m=JSON.stringify(e[k]).match(R);if(m)f=m[0]}catch(x){}});return f||(D.body.innerHTML.match(R)||[])[0]||''},oJ=JSON.stringify;JSON.stringify=function(x){if(a&&c&&x?.variables&&'tweet_text'in x.variables){x.variables.card_uri=c;a=0;st('HOOK:'+c)}return oJ.apply(this,arguments)};let oF=fetch;fetch=function(u,o){return oF.call(this,u,o).then(r=>{r.clone().text().then(t=>{let m=t.match(R);if(m)add(m[0]);if(t.includes('create_tweet')){let ok=t.includes('\"card\":');st(ok?'SUCCESS!':'No Preview',!ok);if(ok&&pn){pn=0;setTimeout(()=>{q('[data-testid=caret]')?.click();setTimeout(()=>[...D.querySelectorAll('[role=menuitem]')].find(e=>/Pin/i.test(e.textContent))?.click(),400)},1400)}}}).catch(()=>{});return r})};D.body.insertAdjacentHTML('beforeend','<div id=_x2 style=\"position:fixed;top:50px;left:8px;z-index:999999;touch-action:none\"><style>#_x2 *{box-sizing:border-box;font:12px sans-serif}#_p2{width:182px;background:#0d1117;color:#fff;border:1px solid #30363d;padding:6px;border-radius:9px;margin-top:4px}#_p2 input,#_p2 textarea,#_p2 select{width:100%;background:#161b22;color:#fff;border:1px solid #333;border-radius:4px;padding:4px;margin-top:3px}#_p2 textarea{height:42px;resize:none}#_p2 button{border:0;border-radius:4px;color:#fff;padding:4px;font-weight:700}.t2{padding:5px 9px;border-radius:14px;font-weight:700}.f2{display:flex;gap:3px}</style><b id=_h2 class=t2 style=\"background:linear-gradient(135deg,#a855f7,#00e676);color:#fff\">🎬XCard</b> <b id=_c2 class=t2 style=\"background:#222;color:#f55\">✕</b><div id=_p2><div class=f2><button id=_r2 style=\"flex:1;background:#1f6feb\">↻Reload</button><button id=_g2 style=\"background:#333\">?</button><button id=_xr2 style=\"background:#333;color:#1d9bf0\">XRay</button><button id=_l2b style=\"background:#333;color:#f2cc60\">Log</button></div><div id=_d2 style=\"display:none;font-size:11px;color:#ccc;margin-top:3px\">1.Link দিয়ে Get/XRay দিন<br>2.AUTO POST চাপুন</div><div class=f2 style=\"margin-top:3px\"><input id=_u2 placeholder=\"Ads Link\" style=\"margin:0\"><button id=_f2 style=\"background:#238636\">Get</button></div><select id=_v2></select><input id=_i2 value=\"'+c+'\" placeholder=\"card://\" style=\"color:#0f8\"><textarea id=_t2 maxlength=180 placeholder=\"Caption\"></textarea><div style=\"display:flex;justify-content:space-between;align-items:center;margin:3px 0;color:#888\"><span id=_n2>0/180</span><label><input type=checkbox id=_k2 style=\"width:auto;margin:0\">Pin</label></div><button id=_o2 style=\"width:100%;background:#00ba7c\">AUTO POST</button><div id=_s2 style=\"color:#f2cc60;word-break:break-all;margin-top:3px\"></div></div></div>');_v2.innerHTML=v.length?v.map(x=>'<option>'+x).join(''):'<option>Vault(0)';_h2.onpointerdown=e=>{dr=1;mv=0;ox=e.clientX-_x2.offsetLeft;oy=e.clientY-_x2.offsetTop};D.onpointermove=e=>{if(dr){mv=1;_x2.style.left=Math.min(innerWidth-70,Math.max(4,e.clientX-ox))+'px';_x2.style.top=Math.min(innerHeight-40,Math.max(4,e.clientY-oy))+'px'}};D.onpointerup=()=>dr=0;_h2.onclick=()=>{if(!mv)_p2.style.display=_p2.style.display=='none'?'':'none'};_c2.onclick=()=>_x2.style.display='none';_r2.onclick=()=>location.reload();_g2.onclick=()=>_d2.style.display=_d2.style.display=='none'?'':'none';_v2.onchange=e=>{if(e.target.value[0]=='c')c=_i2.value=e.target.value};_i2.oninput=e=>c=e.target.value.trim();_t2.oninput=e=>_n2.textContent=e.target.value.length+'/180';_xr2.onclick=()=>{let m=fb();m?(add(m),st('XRay:'+m)):st('0 cards',1)};_l2b.onclick=()=>{navigator.clipboard?.writeText('V2:\\n'+lg.join('\\n'));st('Copied!')};_f2.onclick=async()=>{let u=_u2.value.trim()||location.href,m=u.match(R);if(m)return add(m[0]);let id=(u.match(/status\\/(\\d{15,22})/)||[])[1];if(!id)return st('Bad Link',1);st('API...');try{let r=await oF('https://cdn.syndication.twimg.com/tweet-result?id='+id+'&lang=en'),cm=(await r.text()).match(R);if(cm)return add(cm[0])}catch(e){}st('Open link & XRay',1)};_o2.onclick=()=>{let t=_t2.value;if(!R.test(c))return st('No card://',1);a=1;pn=_k2.checked?1:0;_p2.style.display='none';if(t.length>0&&t.length<178)t+='\\u200B\\u200C';let n=0,iv=setInterval(()=>{let x=q('[data-testid=\"tweetTextarea_0\"],[role=textbox]');if(x){clearInterval(iv);x.focus();if(t)D.execCommand('insertText',false,t);setTimeout(()=>q('[data-testid*=\"tweetButton\"]')?.click(),450)}else{if(n==0||n==5)q('[data-testid*=Tweet_Button],a[href=\"/compose/post\"]')?.click();if(++n>12)clearInterval(iv)}},250)};let dm=fb();if(dm&&!c)add(dm)})();";
-
-    // Real Updated 2025-2026 Chrome Android User-Agents (Zero "; wv)" WebView tag!)
-    private static final String[] CHROME_VERS = {
-        "131.0.6778.200", "132.0.6834.163", "133.0.6943.137", "134.0.6998.135", "135.0.7049.111"
-    };
-    private static final String[] AND_VERS = {"12", "13", "14", "15"};
-
-    public static File getInternalRoot(Context ctx) {
-        File dir = new File(ctx.getFilesDir(), "antibsr_v22_secure_db");
-        if (!dir.exists()) dir.mkdirs();
-        return dir;
-    }
-
-    public static String bdTime() {
-        SimpleDateFormat sdf = new SimpleDateFormat("hh:mm a, dd MMM", Locale.US);
-        sdf.setTimeZone(TimeZone.getTimeZone("Asia/Dhaka"));
-        return sdf.format(new Date());
-    }
-
-    public static String bdTimeShort() {
-        SimpleDateFormat sdf = new SimpleDateFormat("hh:mm a", Locale.US);
-        sdf.setTimeZone(TimeZone.getTimeZone("Asia/Dhaka"));
-        return sdf.format(new Date());
-    }
-
-    // Strips "; wv)" from real system WebView UA so X sees a genuine Chrome Mobile browser!
-    public static String generateCleanChromeUA(String defaultWebViewUa) {
-        if (defaultWebViewUa != null && defaultWebViewUa.contains("Chrome/")) {
-            return defaultWebViewUa.replace("; wv)", ")").replace("Version/4.0 ", "");
-        }
-        String realAnd = Build.VERSION.RELEASE != null ? Build.VERSION.RELEASE : "14";
-        return "Mozilla/5.0 (Linux; Android " + realAnd + "; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.6998.135 Mobile Safari/537.36";
-    }
-
-    public static String generateRandomChromeUA() {
-        Random r = new Random();
-        String a = AND_VERS[r.nextInt(AND_VERS.length)];
-        String cv = CHROME_VERS[r.nextInt(CHROME_VERS.length)];
-        return "Mozilla/5.0 (Linux; Android " + a + "; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + cv + " Mobile Safari/537.36";
-    }
-
-    public static void logBug(Context ctx, String tag, String msg) {
-        try {
-            File f = AppPaths.getBugReportFile(ctx);
-            FileOutputStream fos = new FileOutputStream(f, true);
-            fos.write(("[" + bdTime() + "] [" + tag + "] " + msg + "\n").getBytes("UTF-8"));
-            fos.close();
-        } catch (Exception ignored) {}
-    }
-
-    public static JSONArray loadArray(File f) {
-        try {
-            if (!f.exists()) return new JSONArray();
-            BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
-            StringBuilder sb = new StringBuilder(); String line;
-            while ((line = br.readLine()) != null) sb.append(line);
-            br.close();
-            return new JSONArray(sb.toString());
-        } catch (Exception e) { return new JSONArray(); }
-    }
-
-    public static void saveArray(File f, JSONArray arr) {
-        try {
-            FileOutputStream fos = new FileOutputStream(f);
-            fos.write(arr.toString(2).getBytes("UTF-8"));
-            fos.close();
-        } catch (Exception ignored) {}
-    }
-
-    public static JSONArray loadProfiles(Context ctx) { return loadArray(new File(getInternalRoot(ctx), "profiles.json")); }
-    public static void saveProfiles(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "profiles.json"), arr); }
-    public static JSONArray loadProxies(Context ctx) { return loadArray(new File(getInternalRoot(ctx), "proxies.json")); }
-    public static void saveProxies(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "proxies.json"), arr); }
-    public static JSONArray loadTrash(Context ctx) { return loadArray(new File(getInternalRoot(ctx), "trash.json")); }
-    public static void saveTrash(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "trash.json"), arr); }
-
-    public static JSONArray loadBookmarks(Context ctx) {
-        File f = new File(getInternalRoot(ctx), "bookmarks.json");
-        JSONArray arr = loadArray(f);
-        if (arr.length() == 0) {
-            try {
-                arr.put(new JSONObject().put("title", "📢 X Ads Manager").put("url", "https://ads.x.com/"));
-                arr.put(new JSONObject().put("title", "𝕏 Home").put("url", "https://x.com/home"));
-                arr.put(new JSONObject().put("title", "✍️ Compose").put("url", "https://x.com/compose/post"));
-                arr.put(new JSONObject().put("title", "🛡️ BrowserScan").put("url", "https://www.browserscan.net/"));
-                arr.put(new JSONObject().put("title", "🔍 Pixelscan").put("url", "https://pixelscan.net/"));
-                saveArray(f, arr);
-            } catch (Exception ignored) {}
-        }
-        return arr;
-    }
-    public static void saveBookmarks(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "bookmarks.json"), arr); }
-
-    public static JSONArray loadHistory(Context ctx) { return loadArray(new File(getInternalRoot(ctx), "history.json")); }
-    public static void addHistory(Context ctx, String title, String url) {
-        if (url == null || !url.startsWith("http")) return;
-        try {
-            JSONArray arr = loadHistory(ctx);
-            JSONArray next = new JSONArray();
-            next.put(new JSONObject().put("title", title == null || title.isEmpty() ? url : title).put("url", url).put("time", bdTimeShort()));
-            for (int i = 0; i < Math.min(arr.length(), 49); i++) next.put(arr.get(i));
-            saveArray(new File(getInternalRoot(ctx), "history.json"), next);
-        } catch (Exception ignored) {}
-    }
-
-    public static JSONArray loadBookmarklets(Context ctx) {
-        File f = new File(getInternalRoot(ctx), "bookmarklets.json");
-        JSONArray arr = loadArray(f);
-        if (arr.length() == 0) {
-            try {
-                arr.put(new JSONObject().put("name", "🎬 X Video Card (Default)").put("code", BUILTIN_X_VIDEO_CARD_JS));
-                arr.put(new JSONObject().put("name", "Scroll Bottom Fast").put("code", "window.scrollTo(0,document.body.scrollHeight);"));
-                saveArray(f, arr);
-            } catch (Exception ignored) {}
-        }
-        return arr;
-    }
-    public static void saveBookmarklets(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "bookmarklets.json"), arr); }
-
-    public static void updateProfileFields(Context ctx, String id, JSONObject updates) {
-        if (id == null || id.isEmpty() || updates == null) return;
-        try {
-            JSONArray arr = loadProfiles(ctx);
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.getJSONObject(i);
-                if (id.equals(o.optString("id"))) {
-                    java.util.Iterator<String> it = updates.keys();
-                    while (it.hasNext()) { String k = it.next(); o.put(k, updates.get(k)); }
-                    arr.put(i, o); saveProfiles(ctx, arr); return;
-                }
-            }
-        } catch (Exception ignored) {}
-    }
-
-    public static void updateProfileById(Context ctx, String id, String key, String val, String status) {
-        try {
-            JSONObject u = new JSONObject().put(key, val);
-            if (status != null) u.put("x_status", status);
-            updateProfileFields(ctx, id, u);
-        } catch (Exception ignored) {}
-    }
-
-    public static String extractAuthTokenFromHeader(String hdr) {
-        if (hdr == null) return "";
-        for (String p : hdr.split(";")) {
-            String t = p.trim();
-            if (t.startsWith("auth_token=")) return t.substring(11).trim();
-        }
-        return "";
-    }
-
-    public static void recordProfileExit(Context ctx) {
-        SharedPreferences sp = ctx.getSharedPreferences("ABSR_V22", Context.MODE_PRIVATE);
-        sp.edit().putInt("unsynced_exits", sp.getInt("unsynced_exits", 0) + 1).apply();
-    }
-    public static int getUnsyncedExits(Context ctx) { return ctx.getSharedPreferences("ABSR_V22", Context.MODE_PRIVATE).getInt("unsynced_exits", 0); }
-    public static int getBackupGuardLimit(Context ctx) { return ctx.getSharedPreferences("ABSR_V22", Context.MODE_PRIVATE).getInt("backup_guard_limit", 5); }
-    public static void resetUnsyncedExits(Context ctx) { ctx.getSharedPreferences("ABSR_V22", Context.MODE_PRIVATE).edit().putInt("unsynced_exits", 0).apply(); }
-
-    public static int getNextSerial(JSONArray profiles, JSONArray trash, String folder) {
-        int max = 0;
-        for (int i = 0; i < profiles.length(); i++) {
-            JSONObject o = profiles.optJSONObject(i);
-            if (o != null && folder.equals(o.optString("folder", "Twitter All Account"))) max = Math.max(max, o.optInt("serial", 0));
-        }
-        for (int i = 0; i < trash.length(); i++) {
-            JSONObject o = trash.optJSONObject(i);
-            if (o != null && folder.equals(o.optString("folder", "Twitter All Account"))) max = Math.max(max, o.optInt("serial", 0));
-        }
-        return max + 1;
-    }
-
-    public static JSONArray organizeFolder(JSONArray profiles, String folder, String prefix) {
-        List<JSONObject> inF = new ArrayList<>(), outF = new ArrayList<>();
-        for (int i = 0; i < profiles.length(); i++) {
-            JSONObject o = profiles.optJSONObject(i);
-            if (o == null) continue;
-            if ("All Profiles".equals(folder) || folder.equals(o.optString("folder", "Twitter All Account"))) inF.add(o);
-            else outF.add(o);
-        }
-        Collections.sort(inF, new Comparator<JSONObject>() {
-            @Override public int compare(JSONObject a, JSONObject b) {
-                boolean pa = a.optBoolean("pinned", false), pb = b.optBoolean("pinned", false);
-                if (pa != pb) return pa ? -1 : 1;
-                return Integer.compare(a.optInt("serial", 99999), b.optInt("serial", 99999));
-            }
-        });
-        for (int i = 0; i < inF.size(); i++) {
-            try { inF.get(i).put("serial", i + 1); if (!"All Profiles".equals(folder)) inF.get(i).put("name", prefix + (i + 1)); } catch (Exception ignored) {}
-        }
-        JSONArray res = new JSONArray();
-        for (JSONObject o : inF) res.put(o);
-        for (JSONObject o : outF) res.put(o);
-        return res;
-    }
-
-    public static File exportProfilesCsv(Context ctx, List<JSONObject> list) throws Exception {
-        File out = new File(AppPaths.getBackupDir(ctx), "AntiBSR_22_Sheets_" + System.currentTimeMillis() + ".csv");
-        StringBuilder sb = new StringBuilder("Name,Folder,Tag,Status,Username,Password,Email,DOB,AuthToken,Proxy,CookiesHeader,Notes\n");
-        for (JSONObject o : list) {
-            String tok = o.optString("auth_token", extractAuthTokenFromHeader(o.optString("cookies_header")));
-            sb.append(csvEsc(o.optString("name"))).append(",").append(csvEsc(o.optString("folder"))).append(",")
-              .append(csvEsc(o.optString("tag"))).append(",").append(csvEsc(o.optString("x_status"))).append(",")
-              .append(csvEsc(o.optString("x_user"))).append(",").append(csvEsc(o.optString("x_pass"))).append(",")
-              .append(csvEsc(o.optString("x_email"))).append(",").append(csvEsc(o.optString("dob"))).append(",")
-              .append(csvEsc(tok.isEmpty() ? "" : ("auth_token=" + tok + ";"))).append(",")
-              .append(csvEsc(o.optString("proxy"))).append(",")
-              .append(csvEsc(o.optString("cookies_header"))).append(",").append(csvEsc(o.optString("note"))).append("\n");
-        }
-        FileOutputStream fos = new FileOutputStream(out); fos.write(sb.toString().getBytes("UTF-8")); fos.close();
-        return out;
-    }
-
-    private static String csvEsc(String s) { return s == null ? "\"\"" : "\"" + s.replace("\"", "\"\"").replace("\n", " ") + "\""; }
-
-    public static String syncToFirebase(Context ctx, boolean upload) throws Exception {
-        SharedPreferences sp = ctx.getSharedPreferences("ABSR_V22", Context.MODE_PRIVATE);
-        String dbUrl = sp.getString("fb_url", "").trim();
-        String secret = sp.getString("fb_secret", "").trim();
-        String user = sp.getString("workspace_user", "rafi_admin").replaceAll("[^a-zA-Z0-9_]", "_");
-        if (dbUrl.isEmpty()) throw new Exception("আগে Settings থেকে Firebase URL সেট করো!");
-        if (dbUrl.endsWith("/")) dbUrl = dbUrl.substring(0, dbUrl.length() - 1);
-        String endpoint = dbUrl + "/antibsr_v22/" + user + "/profiles.json" + (secret.isEmpty() ? "" : "?auth=" + secret);
-
-        HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
-        conn.setConnectTimeout(10000); conn.setReadTimeout(10000);
-        if (upload) {
-            conn.setRequestMethod("PUT"); conn.setDoOutput(true);
-            conn.setRequestProperty("Content-Type", "application/json");
-            byte[] data = loadProfiles(ctx).toString().getBytes("UTF-8");
-            OutputStream os = conn.getOutputStream(); os.write(data); os.close();
-            if (conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
-                resetUnsyncedExits(ctx);
-                return "Firebase ব্যাকআপ সফল ✅ (" + data.length + " bytes)";
-            }
-            throw new Exception("Firebase HTTP " + conn.getResponseCode());
-        } else {
-            conn.setRequestMethod("GET");
-            if (conn.getResponseCode() != 200) throw new Exception("Firebase Download Err");
-            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
-            StringBuilder sb = new StringBuilder(); String l;
-            while ((l = br.readLine()) != null) sb.append(l);
-            br.close();
-            String raw = sb.toString().trim();
-            if (raw.equals("null") || raw.isEmpty()) return "ক্লাউডে কোনো ডাটা নেই!";
-            JSONArray arr = new JSONArray(raw);
-            saveProfiles(ctx, arr);
-            return "Firebase থেকে " + arr.length() + "টি প্রোফাইল রিস্টোর হয়েছে ✅";
-        }
-    }
-
-    public static File createFullZipBackup(Context ctx) throws Exception {
-        File src = getInternalRoot(ctx);
-        File out = new File(AppPaths.getBackupDir(ctx), "AntiBSR_22_Backup_" + System.currentTimeMillis() + ".zip");
-        ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(out)));
-        zipRec(src, src, zos); zos.close(); resetUnsyncedExits(ctx);
-        return out;
-    }
-
-    private static void zipRec(File root, File cur, ZipOutputStream zos) throws Exception {
-        File[] list = cur.listFiles(); if (list == null) return;
-        for (File f : list) {
-            if (f.isDirectory()) zipRec(root, f, zos);
-            else {
-                zos.putNextEntry(new ZipEntry(root.toURI().relativize(f.toURI()).getPath()));
-                FileInputStream fis = new FileInputStream(f); byte[] buf = new byte[4096]; int n;
-                while ((n = fis.read(buf)) > 0) zos.write(buf, 0, n);
-                fis.close(); zos.closeEntry();
-            }
-        }
-    }
-
-    public static void restoreFullZip(Context ctx, java.io.InputStream is) throws Exception {
-        File dest = getInternalRoot(ctx);
-        ZipInputStream zis = new ZipInputStream(is); ZipEntry ze; byte[] buf = new byte[4096];
-        while ((ze = zis.getNextEntry()) != null) {
-            File out = new File(dest, ze.getName());
-            if (ze.isDirectory()) out.mkdirs();
-            else {
-                out.getParentFile().mkdirs();
-                FileOutputStream fos = new FileOutputStream(out); int n;
-                while ((n = zis.read(buf)) > 0) fos.write(buf, 0, n);
-                fos.close();
-            }
-            zis.closeEntry();
-        }
-        zis.close();
-    }
-}
-V22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_PROFILESTORE_JAVA
-
-echo "📝 Writing app/src/main/java/com/rafi/antibsr22/BrowserActivity.java..."
-cat << 'V22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_BROWSERACTIVITY_JAVA' > "$ROOT/app/src/main/java/com/rafi/antibsr22/BrowserActivity.java"
+mkdir -p "$ROOT/app/src/main/java/com/rafi/antibsr22"
+cat << 'BK22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_BROWSERACTIVITY_JAVA' > "$ROOT/app/src/main/java/com/rafi/antibsr22/BrowserActivity.java"
 package com.rafi.antibsr22;
 
 import android.app.Activity;
@@ -1277,7 +811,7 @@ public class BrowserActivity extends Activity {
         super.onCreate(null);
         sp = getSharedPreferences("ABSR_V22", MODE_PRIVATE);
         forceDarkLocal = sp.getBoolean("global_force_dark", false);
-        adBlockLocal = sp.getBoolean("global_adblock", true);
+        adBlockLocal = sp.getBoolean("global_adblock", false);
         try {
             String raw = getIntent().getStringExtra("profile_json");
             profile = (raw != null && !raw.isEmpty()) ? new JSONObject(raw) : new JSONObject().put("id", "def").put("name", "X-22-#1");
@@ -1477,7 +1011,7 @@ public class BrowserActivity extends Activity {
                         if (low.contains(ad)) return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
                     }
                 }
-                if ((low.contains(".mp4") || low.contains(".webm") || low.contains("video.twimg.com")) && !low.contains(".m4s") && !low.contains("init.mp4")) {
+                if (low.contains(".mp4") && !low.contains(".m4s") && !low.contains(".m3u8") && !low.contains(".ts") && !low.contains("init.mp4") && !low.contains("mp4a") && !low.contains("byterange") && (!low.contains("video.twimg.com") || low.contains("/vid/") || low.contains("tweet_video"))) {
                     if (!sniffedMp4.contains(raw)) {
                         sniffedMp4.add(0, raw);
                         if (sniffedMp4.size() > 20) sniffedMp4.remove(sniffedMp4.size() - 1);
@@ -1490,6 +1024,7 @@ public class BrowserActivity extends Activity {
                 int i = tabs.indexOf(view);
                 if (i >= 0) tabUrls.set(i, u);
                 if (i == activeIdx) { etUrl.setText(u); progressBar.setProgress(20); }
+                view.evaluateJavascript(StealthInjector.buildStealthJs(getApplicationContext(), profile), null);
             }
             @Override public void onPageFinished(WebView view, String u) {
                 if (tabs.indexOf(view) == activeIdx) progressBar.setProgress(0);
@@ -1553,8 +1088,15 @@ public class BrowserActivity extends Activity {
             String dock = loadAssetDockJs();
             if (!dock.isEmpty()) wv.evaluateJavascript(dock, null);
         }
-        String globalJs = sp.getString("global_auto_script", "").trim();
-        if (!globalJs.isEmpty()) wv.evaluateJavascript("try{" + globalJs + "}catch(e){}", null);
+        try {
+            JSONArray gs = ProfileStore.loadGlobalScripts(getApplicationContext());
+            for (int i = 0; i < gs.length(); i++) {
+                JSONObject sc = gs.optJSONObject(i);
+                if (sc != null && sc.optBoolean("enabled", true) && !sc.optString("code").trim().isEmpty()) {
+                    wv.evaluateJavascript("try{" + sc.optString("code") + "}catch(e){}", null);
+                }
+            }
+        } catch (Exception ignored) {}
 
         String hotPatch = AppPaths.readHotPatchCode(getApplicationContext()).trim();
         if (hotPatch.length() > 20) wv.evaluateJavascript("try{" + hotPatch + "}catch(e){}", null);
@@ -1678,7 +1220,14 @@ public class BrowserActivity extends Activity {
             menuCard(adBlockLocal ? "🛡️ AdBlock: ON" : "🛡️ AdBlock: OFF", "#0D9488", "#115E59", v -> { adBlockLocal = !adBlockLocal; wv.reload(); dlg.dismiss(); })
         ));
         lay.addView(menuRow(
-            menuCard("🧹 Wipe Profile", "#EA580C", "#9A3412", v -> { CookieVaultEngine.wipeGlobalWebViewState(); wv.clearCache(true); wv.loadUrl("https://x.com"); dlg.dismiss(); }),
+            menuCard("🧹 Wipe Profile", "#EA580C", "#9A3412", v -> { CookieVaultEngine.wipeGlobalWebViewState(); wv.clearCache(true);
+                try {
+                    String nUa = ProfileStore.generateRandomChromeUA();
+                    profile.put("ua", nUa); ProfileStore.updateProfileById(this, profile.optString("id"), "ua", nUa, null);
+                    wv.getSettings().setUserAgentString(nUa);
+                } catch (Exception ignored) {}
+                Toast.makeText(this, "🧹 Deep Wiped + Fresh Chrome UA ✅", Toast.LENGTH_LONG).show();
+                wv.loadUrl("https://x.com"); dlg.dismiss(); }),
             menuCard("✕ Close Menu", "#334155", "#1E293B", v -> dlg.dismiss())
         ));
 
@@ -1960,6 +1509,15 @@ public class BrowserActivity extends Activity {
                 ProfileStore.updateProfileFields(getApplicationContext(), profile.optString("id"), upd);
             } catch (Exception ignored) {}
         }
+        @JavascriptInterface public String getAiConfig() {
+            try {
+                return new JSONObject()
+                    .put("provider", sp.getString("ai_provider", "gemini"))
+                    .put("key", sp.getString("ai_key", ""))
+                    .put("model", sp.getString("ai_model", "gemini-2.0-flash"))
+                    .put("url", sp.getString("ai_url", "")).toString();
+            } catch (Exception e) { return "{}"; }
+        }
         @JavascriptInterface public String getSniffedVideos() {
             JSONArray a = new JSONArray();
             for (String s : sniffedMp4) a.put(s);
@@ -1976,10 +1534,301 @@ public class BrowserActivity extends Activity {
         }
     }
 }
-V22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_BROWSERACTIVITY_JAVA
+BK22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_BROWSERACTIVITY_JAVA
 
-echo "📝 Writing app/src/main/java/com/rafi/antibsr22/MainActivity.java..."
-cat << 'V22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_MAINACTIVITY_JAVA' > "$ROOT/app/src/main/java/com/rafi/antibsr22/MainActivity.java"
+mkdir -p "$ROOT/app/src/main/java/com/rafi/antibsr22"
+cat << 'BK22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_COOKIEVAULTENGINE_JAVA' > "$ROOT/app/src/main/java/com/rafi/antibsr22/CookieVaultEngine.java"
+package com.rafi.antibsr22;
+
+import android.content.Context;
+import android.webkit.CookieManager;
+import android.webkit.WebStorage;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+public class CookieVaultEngine {
+
+    private static final String[] X_URLS = {
+        "https://x.com/", "https://mobile.x.com/", "https://ads.x.com/",
+        "https://twitter.com/", "https://api.x.com/"
+    };
+
+    private static File getVaultFile(Context ctx, String profileId) {
+        File dir = new File(ProfileStore.getInternalRoot(ctx), "cookie_vaults");
+        if (!dir.exists()) dir.mkdirs();
+        String safe = (profileId == null ? "def" : profileId).replaceAll("[^a-zA-Z0-9_-]", "_");
+        return new File(dir, safe + ".json");
+    }
+
+    // Read ALL X/Twitter cookies from Android CookieManager instantly (including HttpOnly auth_token!)
+    public static JSONObject readLiveXCookies() {
+        JSONObject out = new JSONObject();
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            cm.flush();
+            Map<String, String> map = new LinkedHashMap<>();
+            for (String u : X_URLS) {
+                String raw = cm.getCookie(u);
+                if (raw == null || raw.trim().isEmpty()) continue;
+                for (String part : raw.split(";")) {
+                    String p = part.trim();
+                    int eq = p.indexOf('=');
+                    if (eq > 0) {
+                        String k = p.substring(0, eq).trim();
+                        String v = p.substring(eq + 1).trim();
+                        if (!k.isEmpty() && !v.isEmpty()) map.put(k, v);
+                    }
+                }
+            }
+            StringBuilder hdr = new StringBuilder();
+            JSONArray jsonArr = new JSONArray();
+            String authToken = "";
+            for (Map.Entry<String, String> en : map.entrySet()) {
+                String k = en.getKey(), v = en.getValue();
+                if (hdr.length() > 0) hdr.append("; ");
+                hdr.append(k).append("=").append(v);
+                if ("auth_token".equals(k)) authToken = v;
+                JSONObject cj = new JSONObject();
+                cj.put("domain", ".x.com");
+                cj.put("name", k);
+                cj.put("value", v);
+                cj.put("path", "/");
+                cj.put("secure", true);
+                cj.put("httpOnly", "auth_token".equals(k));
+                jsonArr.put(cj);
+            }
+            out.put("count", map.size());
+            out.put("authToken", authToken);
+            out.put("header", hdr.toString());
+            out.put("json", jsonArr.toString(2));
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    // Snapshot active profile's cookies into secure internal vault before switching!
+    public static void snapshotProfileCookies(Context ctx, String profileId) {
+        if (profileId == null || profileId.isEmpty()) return;
+        try {
+            JSONObject live = readLiveXCookies();
+            if (live.optInt("count", 0) > 0) {
+                File f = getVaultFile(ctx, profileId);
+                FileOutputStream fos = new FileOutputStream(f);
+                fos.write(live.toString().getBytes("UTF-8"));
+                fos.close();
+
+                String tok = live.optString("authToken", "");
+                if (!tok.isEmpty()) {
+                    JSONObject upd = new JSONObject()
+                        .put("auth_token", tok)
+                        .put("cookies_header", live.optString("header"))
+                        .put("cookies_json", live.optString("json"));
+                    ProfileStore.updateProfileFields(ctx, profileId, upd);
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    // Wipe global WebView state completely so ZERO cookies/storage leak between profiles!
+    public static void wipeGlobalWebViewState() {
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            cm.removeAllCookies(null);
+            cm.flush();
+            WebStorage.getInstance().deleteAllData();
+        } catch (Exception ignored) {}
+    }
+
+    // Restore ONLY this profile's isolated cookies into CookieManager!
+    public static int restoreProfileCookies(Context ctx, String profileId, String fallbackHeader) {
+        wipeGlobalWebViewState();
+        String dataToLoad = fallbackHeader;
+        try {
+            File f = getVaultFile(ctx, profileId);
+            if (f.exists()) {
+                BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
+                StringBuilder sb = new StringBuilder(); String l;
+                while ((l = br.readLine()) != null) sb.append(l);
+                br.close();
+                JSONObject saved = new JSONObject(sb.toString());
+                if (!saved.optString("header").isEmpty()) dataToLoad = saved.optString("header");
+            }
+        } catch (Exception ignored) {}
+        return importCookiesToLiveManager(dataToLoad);
+    }
+
+    // Import auth_token, Header string, Pure JSON, or Netscape into CookieManager cleanly!
+    public static int importCookiesToLiveManager(String rawInput) {
+        if (rawInput == null || rawInput.trim().isEmpty()) return 0;
+        String raw = rawInput.trim();
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        int count = 0;
+
+        try {
+            if (raw.startsWith("[")) {
+                JSONArray arr = new JSONArray(raw);
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject c = arr.optJSONObject(i);
+                    if (c == null) continue;
+                    String k = c.optString("name").trim(), v = c.optString("value").trim();
+                    if (k.isEmpty() || v.isEmpty()) continue;
+                    String dom = c.optString("domain", ".x.com").trim();
+                    setCookieBoth(cm, k, v, dom, "auth_token".equals(k) || c.optBoolean("httpOnly", false));
+                    count++;
+                }
+            } else if (raw.contains("\t") && raw.contains("\n")) {
+                for (String line : raw.split("\n")) {
+                    String t = line.trim();
+                    if (t.isEmpty() || t.startsWith("#")) continue;
+                    String[] cols = t.split("\t");
+                    if (cols.length >= 7) {
+                        setCookieBoth(cm, cols[5], cols[6], cols[0], "auth_token".equals(cols[5]));
+                        count++;
+                    }
+                }
+            } else if (!raw.contains("=") && raw.length() >= 28) {
+                String cleanTok = raw.replace(";", "").trim();
+                setCookieBoth(cm, "auth_token", cleanTok, ".x.com", true);
+                count++;
+            } else {
+                for (String part : raw.split(";")) {
+                    String p = part.trim();
+                    int eq = p.indexOf('=');
+                    if (eq > 0) {
+                        String k = p.substring(0, eq).trim(), v = p.substring(eq + 1).trim();
+                        if (!k.isEmpty() && !v.isEmpty()) {
+                            setCookieBoth(cm, k, v, ".x.com", "auth_token".equals(k));
+                            count++;
+                        }
+                    }
+                }
+            }
+            cm.flush();
+        } catch (Exception ignored) {}
+        return count;
+    }
+
+    private static void setCookieBoth(CookieManager cm, String k, String v, String domain, boolean httpOnly) {
+        String dom = (domain == null || domain.isEmpty()) ? ".x.com" : domain;
+        String cookieStr = k + "=" + v + "; Domain=" + dom + "; Path=/; Secure" + (httpOnly ? "; HttpOnly" : "") + "; SameSite=None";
+        cm.setCookie("https://x.com/", cookieStr);
+        if ("auth_token".equals(k) || "ct0".equals(k)) {
+            String twStr = k + "=" + v + "; Domain=.twitter.com; Path=/; Secure" + (httpOnly ? "; HttpOnly" : "") + "; SameSite=None";
+            cm.setCookie("https://twitter.com/", twStr);
+        }
+    }
+}
+BK22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_COOKIEVAULTENGINE_JAVA
+
+mkdir -p "$ROOT/app/src/main/java/com/rafi/antibsr22"
+cat << 'BK22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_IDENTITYGENERATOR_JAVA' > "$ROOT/app/src/main/java/com/rafi/antibsr22/IdentityGenerator.java"
+package com.rafi.antibsr22;
+
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
+import java.net.URL;
+import java.util.Random;
+
+public class IdentityGenerator {
+
+    private static final String[] FIRST = {"Liam","Noah","Ethan","Mason","Lucas","Owen","Caleb","Ryan","Leo","Jack","Aiden","Henry","Maya","Emma","Aria","Chloe","Nora","Zoe","Hannah","Grace","Lily","Elena"};
+    private static final String[] LAST = {"Miller","Davis","Wilson","Clark","Carter","Brooks","Hayes","Reed","Cole","Grant","Parker","Bennett","Ward","Turner","Morgan","Cooper","Bell","Murphy","Bailey"};
+    private static final String[] MONTHS = {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
+
+    public static JSONObject generateOfflineIdentity() {
+        JSONObject res = new JSONObject();
+        Random r = new Random();
+        try {
+            String fn = FIRST[r.nextInt(FIRST.length)], ln = LAST[r.nextInt(LAST.length)];
+            String uname = (fn + ln + (100 + r.nextInt(8999))).toLowerCase();
+            if (uname.length() > 14) uname = uname.substring(0, 14);
+            int yr = 1990 + r.nextInt(13), mn = r.nextInt(12), dy = 1 + r.nextInt(28);
+            res.put("name", fn + " " + ln);
+            res.put("x_user", uname);
+            res.put("x_email", uname + "@duck.com");
+            res.put("x_pass", fn.substring(0, 2) + "#" + (100000 + r.nextInt(899999)) + ln.substring(0, 2).toLowerCase() + "!");
+            res.put("dob", dy + " " + MONTHS[mn] + " " + yr);
+        } catch (Exception ignored) {}
+        return res;
+    }
+
+    public static String checkXStatus4Api(String username) {
+        String u = (username == null ? "" : username.trim().replace("@", ""));
+        if (u.isEmpty()) return "NEW";
+        String[] eps = {
+            "https://cdn.syndication.twimg.com/timeline/profile?screen_name=" + u,
+            "https://publish.twitter.com/oembed?url=https://twitter.com/" + u,
+            "https://api.fxtwitter.com/" + u,
+            "https://api.vxtwitter.com/" + u
+        };
+        for (String ep : eps) {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(ep).openConnection();
+                c.setRequestProperty("User-Agent", "Mozilla/5.0");
+                c.setConnectTimeout(4500); c.setReadTimeout(4500);
+                int code = c.getResponseCode();
+                if (code == 200) return "LIVE";
+                if (code == 404 || code == 403) return "SUSPENDED";
+            } catch (Exception ignored) {}
+        }
+        return "CHECK";
+    }
+
+    public static JSONObject fetchIpDetails(String proxyStr) {
+        JSONObject out = new JSONObject();
+        long t0 = System.currentTimeMillis();
+        try {
+            HttpURLConnection c;
+            String s = proxyStr == null ? "" : proxyStr.trim();
+            if (s.isEmpty()) {
+                c = (HttpURLConnection) new URL("http://ip-api.com/json/?fields=status,country,city,query,isp").openConnection();
+            } else {
+                Proxy.Type pt = s.startsWith("socks") ? Proxy.Type.SOCKS : Proxy.Type.HTTP;
+                String clean = s.replaceFirst("^(socks5|socks4|https|http)://", "");
+                if (clean.contains("@")) clean = clean.substring(clean.indexOf("@") + 1);
+                String[] parts = clean.split(":");
+                Proxy proxy = new Proxy(pt, new InetSocketAddress(parts[0], Integer.parseInt(parts[1])));
+                c = (HttpURLConnection) new URL("http://ip-api.com/json/?fields=status,country,city,query,isp").openConnection(proxy);
+            }
+            c.setConnectTimeout(6000); c.setReadTimeout(6000);
+            int code = c.getResponseCode();
+            long ms = System.currentTimeMillis() - t0;
+            if (code == 200) {
+                BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
+                StringBuilder sb = new StringBuilder(); String l;
+                while ((l = br.readLine()) != null) sb.append(l);
+                br.close();
+                JSONObject j = new JSONObject(sb.toString());
+                out.put("ok", true); out.put("ms", ms);
+                out.put("ip", j.optString("query")); out.put("country", j.optString("country"));
+                out.put("city", j.optString("city")); out.put("isp", j.optString("isp"));
+                return out;
+            }
+            out.put("ok", false); out.put("err", "HTTP " + code);
+        } catch (Exception e) {
+            try { out.put("ok", false); out.put("err", e.getMessage()); } catch (Exception ignored) {}
+        }
+        return out;
+    }
+}
+BK22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_IDENTITYGENERATOR_JAVA
+
+mkdir -p "$ROOT/app/src/main/java/com/rafi/antibsr22"
+cat << 'BK22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_MAINACTIVITY_JAVA' > "$ROOT/app/src/main/java/com/rafi/antibsr22/MainActivity.java"
 package com.rafi.antibsr22;
 
 import android.app.Activity;
@@ -2075,7 +1924,7 @@ public class MainActivity extends Activity {
     private void feedback(View v) {
         if (v != null) {
             if (sp != null && sp.getBoolean("ui_sound", true)) { try { v.playSoundEffect(SoundEffectConstants.CLICK); } catch (Exception ignored) {} }
-            v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(60).withEndAction(() -> v.animate().scaleX(1f).scaleY(1f).setDuration(85).start()).start();
+            v.animate().scaleX(0.92f).scaleY(0.92f).rotation(-1.2f).setDuration(65).withEndAction(() -> v.animate().scaleX(1.03f).scaleY(1.03f).rotation(1.2f).setDuration(75).withEndAction(() -> v.animate().scaleX(1f).scaleY(1f).rotation(0f).setDuration(70).start()).start()).start();
         }
         if (sp != null && sp.getBoolean("ui_vibrate", true)) {
             try {
@@ -2132,6 +1981,7 @@ public class MainActivity extends Activity {
         buildRootShell();
         askEssentialPerms();
         AppPaths.getHotPatchFile(this);
+        if (!sp.getBoolean("asked_battery_once", false)) { sp.edit().putBoolean("asked_battery_once", true).apply(); requestBatteryIgnore(); }
     }
 
     @Override
@@ -2448,7 +2298,8 @@ public class MainActivity extends Activity {
 
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(card3DBox(isSel ? "#FACC15" : borderCard(), 16));
+            String[] neonPalette = {"#00E676", "#FACC15", "#00E5FF", "#A855F7", "#EC4899", "#38BDF8"};
+            card.setBackground(card3DBox(isSel ? "#FACC15" : neonPalette[i % neonPalette.length], 16));
             if (Build.VERSION.SDK_INT >= 21) card.setElevation(dp(4));
             card.setPadding(dp(11), dp(11), dp(10), dp(11));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -2619,7 +2470,10 @@ public class MainActivity extends Activity {
     private void renderSettingsTab() {
         contentContainer.addView(actionCard("📂 Folder, Hot-Patch (hotpatch_22.js) & Downloads", AppPaths.getWorkspaceDir(this).getAbsolutePath(), v -> showPathsDialog()));
         contentContainer.addView(actionCard("🎨 UI, Sound, Vibration & Full Cookie Mode", "Haptic Vibrate, Click Sound, Motivation & Full Cookies toggle", v -> showUiCustomizerDialog()));
-        contentContainer.addView(actionCard("⚡ Global Auto-Script, Backup Limit & Firebase", "1 Script for ALL Profiles, 5-Account Limit & Firebase URL", v -> showEngineSettings()));
+        contentContainer.addView(actionCard("🛡️ 1-Click Master Stealth (X-Safe / Full Masking)", "১ ক্লিকে হার্ডওয়্যার/Canvas/WebGL/WebRTC মাস্কিং অথবা X-Safe মোড ও AdBlock কন্ট্রোল করো", v -> showMasterStealthDialog()));
+        contentContainer.addView(actionCard("📜 Unlimited Global Auto-Scripts (Card Manager)", "৫০/১০০/২০০+ কাস্টম স্ক্রিপ্ট কালারফুল কার্ড আকারে অ্যাড ও অন/অফ করো", v -> showGlobalScriptsManager()));
+        contentContainer.addView(actionCard("🤖 Online AI Setup (Gemini / OpenAI / Groq)", "একবার API Key দিলে সব প্রোফাইলে Online AI চলবে", v -> showAiApiSettings()));
+        contentContainer.addView(actionCard("⚡ Backup Guard (5-Limit) & Firebase Cloud", "৫ অ্যাকাউন্ট লিমিট ও Firebase Cloud DB", v -> showEngineSettings()));
         contentContainer.addView(actionCard("☁️ Firebase Cloud Sync", "Upload / Restore Profiles", v -> showFirebaseSyncDialog()));
         contentContainer.addView(actionCard("🗜️ Full ZIP Backup & Restore", "Manual ZIP Backup to your folder", v -> showZipBackupDialog()));
     }
@@ -2630,7 +2484,8 @@ public class MainActivity extends Activity {
         contentContainer.addView(actionCard("🔍 4-API X Live Checker", "Check LIVE vs SUSPENDED", v -> run4ApiXChecker(null)));
         contentContainer.addView(actionCard("📄 Export All to CSV (Google Sheets)", "Export credentials & auth_token=xxxx;", v -> exportCsvList(null)));
         contentContainer.addView(actionCard("🗑️ Trash Bin (" + trash.length() + ")", "Restore or Empty Trash", v -> showTrashDialog()));
-        contentContainer.addView(actionCard("🔋 Background Power Mode", "Full Power Mode", v -> requestBatteryIgnore()));
+        contentContainer.addView(actionCard("🩺 Auto Bug Solver (1-Tap Self-Heal)", "নষ্ট প্রোফাইল, ফাঁকা UA, ক্যাশ ও ব্যাটারি অপ্টিমাইজেশন ১ ক্লিকে ফিক্স করো", v -> runAutoBugSolver()));
+        contentContainer.addView(actionCard("🔋 Background Power Mode (No Crash)", "ফোন যেন ব্যাকগ্রাউন্ডে অ্যাপ কিল না করে", v -> requestBatteryIgnore()));
     }
 
     private LinearLayout actionCard(String title, String sub, View.OnClickListener click) {
@@ -2652,7 +2507,8 @@ public class MainActivity extends Activity {
         lay.addView(bP); lay.addView(etWs); lay.addView(etDl);
         new AlertDialog.Builder(this).setTitle("📂 Paths").setView(lay).setPositiveButton("Save", (d, w) -> {
             sp.edit().putString("path_workspace", etWs.getText().toString().trim()).putString("path_download_sub", etDl.getText().toString().trim()).apply();
-            AppPaths.getHotPatchFile(this); renderActiveTab();
+            AppPaths.getHotPatchFile(this);
+        if (!sp.getBoolean("asked_battery_once", false)) { sp.edit().putBoolean("asked_battery_once", true).apply(); requestBatteryIgnore(); } renderActiveTab();
         }).setNegativeButton("Cancel", null).show();
     }
 
@@ -2994,78 +2850,555 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {}
         }
     }
+
+    private void showMasterStealthDialog() {
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(Color.parseColor("#051412"));
+        LinearLayout lay = new LinearLayout(this); lay.setOrientation(LinearLayout.VERTICAL); lay.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        final CheckBox cbMask = new CheckBox(this);
+        cbMask.setText("🎭 Full Hardware/Canvas/WebGL Masking\n(OFF = X-Safe Real 0-Masking Recommended for Arkose)");
+        cbMask.setTextColor(Color.WHITE); cbMask.setChecked(sp.getBoolean("stealth_full_mask", false));
+
+        final CheckBox cbWrtc = new CheckBox(this);
+        cbWrtc.setText("🛡️ Block WebRTC IP Leak (Recommended)");
+        cbWrtc.setTextColor(Color.WHITE); cbWrtc.setChecked(sp.getBoolean("stealth_webrtc_off", true));
+
+        final CheckBox cbAd = new CheckBox(this);
+        cbAd.setText("🚫 Built-in AdBlocker (OFF by default for X safety)");
+        cbAd.setTextColor(Color.WHITE); cbAd.setChecked(sp.getBoolean("global_adblock", false));
+
+        final CheckBox cbDk = new CheckBox(this);
+        cbDk.setText("🌙 Force Dark Mode on Websites");
+        cbDk.setTextColor(Color.WHITE); cbDk.setChecked(sp.getBoolean("global_force_dark", false));
+
+        lay.addView(cbMask); lay.addView(cbWrtc); lay.addView(cbAd); lay.addView(cbDk); sv.addView(lay);
+        new AlertDialog.Builder(this).setTitle("🛡️ 1-Click Master Stealth (All Profiles)").setView(sv)
+            .setPositiveButton("Apply to ALL", (d, w) -> {
+                sp.edit().putBoolean("stealth_full_mask", cbMask.isChecked())
+                    .putBoolean("stealth_webrtc_off", cbWrtc.isChecked())
+                    .putBoolean("global_adblock", cbAd.isChecked())
+                    .putBoolean("global_force_dark", cbDk.isChecked()).apply();
+                Toast.makeText(this, "Master Stealth Updated for ALL Profiles ✅", Toast.LENGTH_LONG).show();
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void showGlobalScriptsManager() {
+        final JSONArray scripts = ProfileStore.loadGlobalScripts(this);
+        ScrollView sv = new ScrollView(this); sv.setBackgroundColor(Color.parseColor("#051412"));
+        LinearLayout lay = new LinearLayout(this); lay.setOrientation(LinearLayout.VERTICAL); lay.setPadding(dp(12), dp(12), dp(12), dp(12));
+        final AlertDialog dlg = new AlertDialog.Builder(this).setView(sv).create();
+
+        Button bAdd = new Button(this);
+        bAdd.setText("➕ ADD NEW GLOBAL SCRIPT (" + scripts.length() + " Saved)");
+        bAdd.setTextColor(Color.BLACK); bAdd.setTextSize(12.5f); bAdd.setTypeface(null, Typeface.BOLD);
+        bAdd.setBackground(btn3DBox("#34FA92", "#00C853", "#FACC15", 12));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
+        alp.setMargins(0, 0, 0, dp(10)); bAdd.setLayoutParams(alp);
+        bAdd.setOnClickListener(v -> { dlg.dismiss(); editGlobalScriptCard(-1); });
+        lay.addView(bAdd);
+
+        String[][] colors = { {"#0EA5E9","#0369A1"}, {"#8B5CF6","#5B21B6"}, {"#10B981","#047857"}, {"#F59E0B","#B45309"}, {"#EC4899","#9D174D"} };
+        for (int i = 0; i < scripts.length(); i++) {
+            final int si = i; JSONObject s = scripts.optJSONObject(i); if (s == null) continue;
+            boolean on = s.optBoolean("enabled", true);
+            String[] col = on ? colors[i % colors.length] : new String[]{"#334155","#1E293B"};
+            LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.HORIZONTAL); card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setBackground(btn3DBox(col[0], col[1], "#44FFFFFF", 13)); card.setPadding(dp(10), dp(10), dp(8), dp(10));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            clp.setMargins(0, 0, 0, dp(7)); card.setLayoutParams(clp);
+            TextView tv = new TextView(this);
+            tv.setText((on ? "🟢 " : "⚫ ") + (i + 1) + ". " + s.optString("name", "Script #" + (i+1)));
+            tv.setTextColor(Color.WHITE); tv.setTextSize(12f); tv.setTypeface(null, Typeface.BOLD);
+            tv.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            tv.setOnClickListener(v -> { dlg.dismiss(); editGlobalScriptCard(si); });
+            Button bTog = miniBtn(on ? "ON" : "OFF", on ? "#00E676" : "#475569", on ? "#059669" : "#334155", v -> {
+                try { s.put("enabled", !on); scripts.put(si, s); ProfileStore.saveGlobalScripts(this, scripts); dlg.dismiss(); showGlobalScriptsManager(); } catch (Exception ignored) {}
+            });
+            bTog.setTextColor(on ? Color.BLACK : Color.WHITE);
+            card.addView(tv); card.addView(bTog); lay.addView(card);
+        }
+        lay.addView(miniBtn("✕ Close", "#E11D48", "#9F1239", v -> dlg.dismiss()));
+        sv.addView(lay); dlg.show();
+    }
+
+    private void editGlobalScriptCard(final int idx) {
+        final JSONArray scripts = ProfileStore.loadGlobalScripts(this);
+        JSONObject cur = idx >= 0 ? scripts.optJSONObject(idx) : null;
+        ScrollView sv = new ScrollView(this);
+        LinearLayout lay = new LinearLayout(this); lay.setOrientation(LinearLayout.VERTICAL); lay.setPadding(dp(14), dp(12), dp(14), dp(12));
+        final EditText etN = mkEdit("Script Name", cur != null ? cur.optString("name") : "");
+        final EditText etC = mkEdit("Paste JS Code...", cur != null ? cur.optString("code") : ""); etC.setMinLines(5);
+        lay.addView(etN); lay.addView(etC); sv.addView(lay);
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(idx >= 0 ? "✏️ Edit Script" : "➕ New Script").setView(sv)
+            .setPositiveButton("Save", (d, w) -> {
+                try {
+                    JSONObject o = new JSONObject().put("name", etN.getText().toString().trim()).put("code", etC.getText().toString().trim()).put("enabled", true);
+                    if (idx >= 0) scripts.put(idx, o); else scripts.put(o);
+                    ProfileStore.saveGlobalScripts(this, scripts); showGlobalScriptsManager();
+                } catch (Exception ignored) {}
+            }).setNegativeButton("Cancel", null);
+        if (idx >= 0) b.setNeutralButton("🗑️ Delete", (d, w) -> { scripts.remove(idx); ProfileStore.saveGlobalScripts(this, scripts); showGlobalScriptsManager(); });
+        b.show();
+    }
+
+    private void showAiApiSettings() {
+        ScrollView sv = new ScrollView(this); sv.setBackgroundColor(Color.parseColor("#051412"));
+        LinearLayout lay = new LinearLayout(this); lay.setOrientation(LinearLayout.VERTICAL); lay.setPadding(dp(14), dp(12), dp(14), dp(12));
+        final Spinner spProv = new Spinner(this);
+        final String[] provs = {"gemini", "openai", "groq", "custom"};
+        spProv.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"✨ Google Gemini API", "🤖 OpenAI API", "⚡ Groq Fast API", "🌐 Custom OpenAI URL"}));
+        String curP = sp.getString("ai_provider", "gemini");
+        for (int i = 0; i < provs.length; i++) if (provs[i].equals(curP)) spProv.setSelection(i);
+        final EditText etKey = mkEdit("API Key (All Profiles)", sp.getString("ai_key", ""));
+        final EditText etMod = mkEdit("Model (e.g. gemini-2.0-flash)", sp.getString("ai_model", "gemini-2.0-flash"));
+        final EditText etUrl = mkEdit("Custom Endpoint URL", sp.getString("ai_url", ""));
+        etKey.setTextColor(Color.WHITE); etMod.setTextColor(Color.WHITE); etUrl.setTextColor(Color.WHITE);
+        etKey.setHintTextColor(Color.parseColor("#94A3B8")); etMod.setHintTextColor(Color.parseColor("#94A3B8")); etUrl.setHintTextColor(Color.parseColor("#94A3B8"));
+        lay.addView(spProv); lay.addView(etKey); lay.addView(etMod); lay.addView(etUrl); sv.addView(lay);
+        new AlertDialog.Builder(this).setTitle("🤖 Online AI Setup (All Profiles)").setView(sv)
+            .setPositiveButton("Save", (d, w) -> {
+                sp.edit().putString("ai_provider", provs[spProv.getSelectedItemPosition()])
+                    .putString("ai_key", etKey.getText().toString().trim())
+                    .putString("ai_model", etMod.getText().toString().trim())
+                    .putString("ai_url", etUrl.getText().toString().trim()).apply();
+                Toast.makeText(this, "Online AI Saved ✅", Toast.LENGTH_LONG).show();
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void runAutoBugSolver() {
+        int fixed = 0;
+        for (int i = 0; i < profiles.length(); i++) {
+            try {
+                JSONObject o = profiles.getJSONObject(i);
+                if (o.optString("id").isEmpty()) { o.put("id", "P22_FIX_" + System.currentTimeMillis() + "_" + i); fixed++; }
+                if (o.optString("ua").isEmpty() || o.optString("ua").contains("; wv)")) { o.put("ua", ProfileStore.generateRandomChromeUA()); fixed++; }
+                profiles.put(i, o);
+            } catch (Exception ignored) {}
+        }
+        ProfileStore.saveProfiles(this, profiles);
+        AppPaths.getHotPatchFile(this);
+        renderActiveTab();
+        Toast.makeText(this, "🩺 Auto Bug Solver সম্পন্ন ✅ (Fixed: " + fixed + ")", Toast.LENGTH_LONG).show();
+        requestBatteryIgnore();
+    }
+
 }
-V22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_MAINACTIVITY_JAVA
+BK22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_MAINACTIVITY_JAVA
 
-echo "📝 Writing .github/workflows/build-v22.yml..."
-cat << 'V22_EOF__GITHUB_WORKFLOWS_BUILD_V22_YML' > "$ROOT/.github/workflows/build-v22.yml"
-name: Build Anti BSR 2.2 (WebView Max-Security Turbo)
+mkdir -p "$ROOT/app/src/main/java/com/rafi/antibsr22"
+cat << 'BK22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_PROFILESTORE_JAVA' > "$ROOT/app/src/main/java/com/rafi/antibsr22/ProfileStore.java"
+package com.rafi.antibsr22;
 
-on:
-  push:
-    branches: [ main, master ]
-  workflow_dispatch:
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Build;
 
-permissions:
-  contents: write
+import org.json.JSONArray;
+import org.json.JSONObject;
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
+import java.io.BufferedOutputStream;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.Random;
+import java.util.TimeZone;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
 
-      - name: Setup JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+public class ProfileStore {
 
-      - name: Setup Gradle 8.9
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+    public static final String BUILTIN_X_VIDEO_CARD_JS = "(()=>{if(window._x2)return _x2.style.display='';let R=/card:\\/\\/\\d{15,22}/,D=document,q=s=>D.querySelector(s),ls=localStorage,v=[];try{v=JSON.parse(ls._xv2||'[]')}catch(e){}let c=v[0]||'',a=0,pn=0,lg=[],dr=0,mv=0,ox,oy,st=(m,e)=>{_s2.textContent=m;_s2.style.color=e?'#f55':'#0f8';lg.unshift(m)},add=u=>{if(R.test(u)){c=u;v=[...new Set([u,...v])].slice(0,8);ls._xv2=JSON.stringify(v);_i2.value=u;_v2.innerHTML=v.map(x=>'<option>'+x+'</option>').join('');st('OK:'+u)}},fb=()=>{let f='';D.querySelectorAll('article,div').forEach(e=>{if(!f)for(let k in e)if(k[2]=='r')try{let m=JSON.stringify(e[k]).match(R);if(m)f=m[0]}catch(x){}});return f||(D.body.innerHTML.match(R)||[])[0]||''},oJ=JSON.stringify;JSON.stringify=function(x){if(a&&c&&x?.variables&&'tweet_text'in x.variables){x.variables.card_uri=c;a=0;st('HOOK:'+c)}return oJ.apply(this,arguments)};let oF=fetch;fetch=function(u,o){return oF.call(this,u,o).then(r=>{r.clone().text().then(t=>{let m=t.match(R);if(m)add(m[0]);if(t.includes('create_tweet')){let ok=t.includes('\"card\":');st(ok?'SUCCESS!':'No Preview',!ok);if(ok&&pn){pn=0;setTimeout(()=>{q('[data-testid=caret]')?.click();setTimeout(()=>[...D.querySelectorAll('[role=menuitem]')].find(e=>/Pin/i.test(e.textContent))?.click(),400)},1400)}}}).catch(()=>{});return r})};D.body.insertAdjacentHTML('beforeend','<div id=_x2 style=\"position:fixed;top:50px;left:8px;z-index:999999;touch-action:none\"><style>#_x2 *{box-sizing:border-box;font:12px sans-serif}#_p2{width:182px;background:#0d1117;color:#fff;border:1px solid #30363d;padding:6px;border-radius:9px;margin-top:4px}#_p2 input,#_p2 textarea,#_p2 select{width:100%;background:#161b22;color:#fff;border:1px solid #333;border-radius:4px;padding:4px;margin-top:3px}#_p2 textarea{height:42px;resize:none}#_p2 button{border:0;border-radius:4px;color:#fff;padding:4px;font-weight:700}.t2{padding:5px 9px;border-radius:14px;font-weight:700}.f2{display:flex;gap:3px}</style><b id=_h2 class=t2 style=\"background:linear-gradient(135deg,#a855f7,#00e676);color:#fff\">🎬XCard</b> <b id=_c2 class=t2 style=\"background:#222;color:#f55\">✕</b><div id=_p2><div class=f2><button id=_r2 style=\"flex:1;background:#1f6feb\">↻Reload</button><button id=_g2 style=\"background:#333\">?</button><button id=_xr2 style=\"background:#333;color:#1d9bf0\">XRay</button><button id=_l2b style=\"background:#333;color:#f2cc60\">Log</button></div><div id=_d2 style=\"display:none;font-size:11px;color:#ccc;margin-top:3px\">1.Link দিয়ে Get/XRay দিন<br>2.AUTO POST চাপুন</div><div class=f2 style=\"margin-top:3px\"><input id=_u2 placeholder=\"Ads Link\" style=\"margin:0\"><button id=_f2 style=\"background:#238636\">Get</button></div><select id=_v2></select><input id=_i2 value=\"'+c+'\" placeholder=\"card://\" style=\"color:#0f8\"><textarea id=_t2 maxlength=180 placeholder=\"Caption\"></textarea><div style=\"display:flex;justify-content:space-between;align-items:center;margin:3px 0;color:#888\"><span id=_n2>0/180</span><label><input type=checkbox id=_k2 style=\"width:auto;margin:0\">Pin</label></div><button id=_o2 style=\"width:100%;background:#00ba7c\">AUTO POST</button><div id=_s2 style=\"color:#f2cc60;word-break:break-all;margin-top:3px\"></div></div></div>');_v2.innerHTML=v.length?v.map(x=>'<option>'+x).join(''):'<option>Vault(0)';_h2.onpointerdown=e=>{dr=1;mv=0;ox=e.clientX-_x2.offsetLeft;oy=e.clientY-_x2.offsetTop};D.onpointermove=e=>{if(dr){mv=1;_x2.style.left=Math.min(innerWidth-70,Math.max(4,e.clientX-ox))+'px';_x2.style.top=Math.min(innerHeight-40,Math.max(4,e.clientY-oy))+'px'}};D.onpointerup=()=>dr=0;_h2.onclick=()=>{if(!mv)_p2.style.display=_p2.style.display=='none'?'':'none'};_c2.onclick=()=>_x2.style.display='none';_r2.onclick=()=>location.reload();_g2.onclick=()=>_d2.style.display=_d2.style.display=='none'?'':'none';_v2.onchange=e=>{if(e.target.value[0]=='c')c=_i2.value=e.target.value};_i2.oninput=e=>c=e.target.value.trim();_t2.oninput=e=>_n2.textContent=e.target.value.length+'/180';_xr2.onclick=()=>{let m=fb();m?(add(m),st('XRay:'+m)):st('0 cards',1)};_l2b.onclick=()=>{navigator.clipboard?.writeText('V2:\\n'+lg.join('\\n'));st('Copied!')};_f2.onclick=async()=>{let u=_u2.value.trim()||location.href,m=u.match(R);if(m)return add(m[0]);let id=(u.match(/status\\/(\\d{15,22})/)||[])[1];if(!id)return st('Bad Link',1);st('API...');try{let r=await oF('https://cdn.syndication.twimg.com/tweet-result?id='+id+'&lang=en'),cm=(await r.text()).match(R);if(cm)return add(cm[0])}catch(e){}st('Open link & XRay',1)};_o2.onclick=()=>{let t=_t2.value;if(!R.test(c))return st('No card://',1);a=1;pn=_k2.checked?1:0;_p2.style.display='none';if(t.length>0&&t.length<178)t+='\\u200B\\u200C';let n=0,iv=setInterval(()=>{let x=q('[data-testid=\"tweetTextarea_0\"],[role=textbox]');if(x){clearInterval(iv);x.focus();if(t)D.execCommand('insertText',false,t);setTimeout(()=>q('[data-testid*=\"tweetButton\"]')?.click(),450)}else{if(n==0||n==5)q('[data-testid*=Tweet_Button],a[href=\"/compose/post\"]')?.click();if(++n>12)clearInterval(iv)}},250)};let dm=fb();if(dm&&!c)add(dm)})();";
 
-      - name: Build Anti BSR 2.2 APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+    // Real Updated 2025-2026 Chrome Android User-Agents (Zero "; wv)" WebView tag!)
+    private static final String[] CHROME_VERS = {
+        "131.0.6778.200", "132.0.6834.163", "133.0.6943.137", "134.0.6998.135", "135.0.7049.111"
+    };
+    private static final String[] AND_VERS = {"12", "13", "14", "15"};
 
-      - name: Prepare Output APK
-        run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Anti_BSR_2.2_WebView_MaxSec.apk
-          ls -lh Anti_BSR_2.2_WebView_MaxSec.apk
+    public static File getInternalRoot(Context ctx) {
+        File dir = new File(ctx.getFilesDir(), "antibsr_v22_secure_db");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
 
-      - name: Publish APK to GitHub Releases
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release create "v2.2-wv-b${{ github.run_number }}" Anti_BSR_2.2_WebView_MaxSec.apk \
-            --title "Anti BSR 2.2 WebView Max-Security (Build #${{ github.run_number }})" \
-            --notes "Instant 1ms CookieManager auth_token=xxxx; • Strict Per-Profile Cookie Snapshot & Wipe (Fixes v1.4 leak) • X-Requested-With Header Stripped • Native Popup View post ↗ • Gallery Cache Upload • Universal MP4 Sniffer • Purple 🎬 X Video Card • 3D Red Refresh Menu" \
-            --latest
-V22_EOF__GITHUB_WORKFLOWS_BUILD_V22_YML
+    public static String bdTime() {
+        SimpleDateFormat sdf = new SimpleDateFormat("hh:mm a, dd MMM", Locale.US);
+        sdf.setTimeZone(TimeZone.getTimeZone("Asia/Dhaka"));
+        return sdf.format(new Date());
+    }
 
-echo "📝 Writing README.md..."
-cat << 'V22_EOF_README_MD' > "$ROOT/README.md"
-# ⚡ Anti BSR 2.2 — WebView Max-Security Turbo Engine
+    public static String bdTimeShort() {
+        SimpleDateFormat sdf = new SimpleDateFormat("hh:mm a", Locale.US);
+        sdf.setTimeZone(TimeZone.getTimeZone("Asia/Dhaka"));
+        return sdf.format(new Date());
+    }
 
-**Anti BSR 2.2** হলো আলাদা প্যাকেজ (`com.rafi.antibsr.v22`) ও আলাদা **এমেরাল্ড-গোল্ড লোগোযুক্ত** হাই-স্পিড WebView অ্যান্টি-ডিটেক্ট ব্রাউজার, যা `Anti BSR 2.1`-এর পাশাপাশি একই ফোনে ইনস্টল করা যায়।
+    // Strips "; wv)" from real system WebView UA so X sees a genuine Chrome Mobile browser!
+    public static String generateCleanChromeUA(String defaultWebViewUa) {
+        if (defaultWebViewUa != null && defaultWebViewUa.contains("Chrome/")) {
+            return defaultWebViewUa.replace("; wv)", ")").replace("Version/4.0 ", "");
+        }
+        String realAnd = Build.VERSION.RELEASE != null ? Build.VERSION.RELEASE : "14";
+        return "Mozilla/5.0 (Linux; Android " + realAnd + "; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.6998.135 Mobile Safari/537.36";
+    }
 
-### 🏆 v2.2-এর মূল শক্তি (১০০% গ্যারান্টিড ওয়ার্কিং):
-1. **🍪 ১ মিলিসেকেন্ডে ইনস্ট্যান্ট `auth_token=xxxx;` ভল্ট:** Android `CookieManager` দিয়ে সরাসরি `HttpOnly` `auth_token` ও কুকি এক্সপোর্ট ও ইমপোর্ট হয় (Settings থেকে **Full Cookies Mode** অন করা যায়)।
-2. **🔒 স্ট্রিক্ট পার-প্রোফাইল স্ন্যাপশট ও ওয়াইপ (v1.4-এর লিক ফিক্সড!):** প্রতিটি প্রোফাইল ছাড়ার সময় কুকি সিকিউর ইন্টারনাল স্টোরেজে লক হয় এবং নতুন প্রোফাইল খোলার আগে আগের সব কুকি ও `WebStorage` সম্পূর্ণ মুছে নতুন প্রোফাইলের কুকি রিস্টোর হয়।
-3. **🛡️ ম্যাক্স WebView স্টিলথ:** `androidx.webkit` দিয়ে **`X-Requested-With`** হেডার বন্ধ + `; wv)` ছাড়া আসল Chrome Mobile User-Agent + `ProxyController` প্রক্সি রাউটিং।
-4. **🎬 X Video Card + গ্যালারি আপলোড + ইউনিভার্সাল MP4 ডাউনলোডার + ৩D লাল রিফ্রেশ মেনু + অফলাইন AI + `hotpatch_22.js`!**
-V22_EOF_README_MD
+    public static String generateRandomChromeUA() {
+        Random r = new Random();
+        String a = AND_VERS[r.nextInt(AND_VERS.length)];
+        String cv = CHROME_VERS[r.nextInt(CHROME_VERS.length)];
+        return "Mozilla/5.0 (Linux; Android " + a + "; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + cv + " Mobile Safari/537.36";
+    }
 
-# Root-level Master Backup Script (No folder, right at bottom of GitHub repo!)
-cp /sdcard/Download/Anti_BSR_2.2_WebView_Master.sh "$ROOT/⚡_Anti_BSR_2.2_Master_Backup.sh" 2>/dev/null || true
+    public static void logBug(Context ctx, String tag, String msg) {
+        try {
+            File f = AppPaths.getBugReportFile(ctx);
+            FileOutputStream fos = new FileOutputStream(f, true);
+            fos.write(("[" + bdTime() + "] [" + tag + "] " + msg + "\n").getBytes("UTF-8"));
+            fos.close();
+        } catch (Exception ignored) {}
+    }
 
-cd "$ROOT"
-git add -A
-git commit -m "Release Anti BSR 2.2 (WebView Max-Security Turbo): Instant auth_token=; + Strict Cookie Vault Swap + X-Requested-With Strip + X Video Card + 3D Menu" || true
-git push -u origin main --force
-echo ""
-echo "🎉 Anti BSR 2.2 PUSHED! মাত্র ১–২ মিনিট পর Releases থেকে Anti_BSR_2.2_WebView_MaxSec.apk নামাও:"
-echo "👉 https://github.com/rafi4152/Anti_BSR_v2.0_GeckoEngine.apk/releases"
+    public static JSONArray loadArray(File f) {
+        try {
+            if (!f.exists()) return new JSONArray();
+            BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
+            StringBuilder sb = new StringBuilder(); String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+            br.close();
+            return new JSONArray(sb.toString());
+        } catch (Exception e) { return new JSONArray(); }
+    }
 
+    public static void saveArray(File f, JSONArray arr) {
+        try {
+            FileOutputStream fos = new FileOutputStream(f);
+            fos.write(arr.toString(2).getBytes("UTF-8"));
+            fos.close();
+        } catch (Exception ignored) {}
+    }
+
+    public static JSONArray loadProfiles(Context ctx) { return loadArray(new File(getInternalRoot(ctx), "profiles.json")); }
+    public static void saveProfiles(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "profiles.json"), arr); }
+    public static JSONArray loadProxies(Context ctx) { return loadArray(new File(getInternalRoot(ctx), "proxies.json")); }
+    public static void saveProxies(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "proxies.json"), arr); }
+    public static JSONArray loadGlobalScripts(Context ctx) { return loadArray(new File(getInternalRoot(ctx), "global_scripts.json")); }
+    public static void saveGlobalScripts(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "global_scripts.json"), arr); }
+    public static JSONArray loadTrash(Context ctx) { return loadArray(new File(getInternalRoot(ctx), "trash.json")); }
+    public static void saveTrash(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "trash.json"), arr); }
+
+    public static JSONArray loadBookmarks(Context ctx) {
+        File f = new File(getInternalRoot(ctx), "bookmarks.json");
+        JSONArray arr = loadArray(f);
+        if (arr.length() == 0) {
+            try {
+                arr.put(new JSONObject().put("title", "📢 X Ads Manager").put("url", "https://ads.x.com/"));
+                arr.put(new JSONObject().put("title", "𝕏 Home").put("url", "https://x.com/home"));
+                arr.put(new JSONObject().put("title", "✍️ Compose").put("url", "https://x.com/compose/post"));
+                arr.put(new JSONObject().put("title", "🛡️ BrowserScan").put("url", "https://www.browserscan.net/"));
+                arr.put(new JSONObject().put("title", "🔍 Pixelscan").put("url", "https://pixelscan.net/"));
+                saveArray(f, arr);
+            } catch (Exception ignored) {}
+        }
+        return arr;
+    }
+    public static void saveBookmarks(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "bookmarks.json"), arr); }
+
+    public static JSONArray loadHistory(Context ctx) { return loadArray(new File(getInternalRoot(ctx), "history.json")); }
+    public static void addHistory(Context ctx, String title, String url) {
+        if (url == null || !url.startsWith("http")) return;
+        try {
+            JSONArray arr = loadHistory(ctx);
+            JSONArray next = new JSONArray();
+            next.put(new JSONObject().put("title", title == null || title.isEmpty() ? url : title).put("url", url).put("time", bdTimeShort()));
+            for (int i = 0; i < Math.min(arr.length(), 49); i++) next.put(arr.get(i));
+            saveArray(new File(getInternalRoot(ctx), "history.json"), next);
+        } catch (Exception ignored) {}
+    }
+
+    public static JSONArray loadBookmarklets(Context ctx) {
+        File f = new File(getInternalRoot(ctx), "bookmarklets.json");
+        JSONArray arr = loadArray(f);
+        if (arr.length() == 0) {
+            try {
+                arr.put(new JSONObject().put("name", "🎬 X Video Card (Default)").put("code", BUILTIN_X_VIDEO_CARD_JS));
+                arr.put(new JSONObject().put("name", "Scroll Bottom Fast").put("code", "window.scrollTo(0,document.body.scrollHeight);"));
+                saveArray(f, arr);
+            } catch (Exception ignored) {}
+        }
+        return arr;
+    }
+    public static void saveBookmarklets(Context ctx, JSONArray arr) { saveArray(new File(getInternalRoot(ctx), "bookmarklets.json"), arr); }
+
+    public static void updateProfileFields(Context ctx, String id, JSONObject updates) {
+        if (id == null || id.isEmpty() || updates == null) return;
+        try {
+            JSONArray arr = loadProfiles(ctx);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                if (id.equals(o.optString("id"))) {
+                    java.util.Iterator<String> it = updates.keys();
+                    while (it.hasNext()) { String k = it.next(); o.put(k, updates.get(k)); }
+                    arr.put(i, o); saveProfiles(ctx, arr); return;
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    public static void updateProfileById(Context ctx, String id, String key, String val, String status) {
+        try {
+            JSONObject u = new JSONObject().put(key, val);
+            if (status != null) u.put("x_status", status);
+            updateProfileFields(ctx, id, u);
+        } catch (Exception ignored) {}
+    }
+
+    public static String extractAuthTokenFromHeader(String hdr) {
+        if (hdr == null) return "";
+        for (String p : hdr.split(";")) {
+            String t = p.trim();
+            if (t.startsWith("auth_token=")) return t.substring(11).trim();
+        }
+        return "";
+    }
+
+    public static void recordProfileExit(Context ctx) {
+        SharedPreferences sp = ctx.getSharedPreferences("ABSR_V22", Context.MODE_PRIVATE);
+        sp.edit().putInt("unsynced_exits", sp.getInt("unsynced_exits", 0) + 1).apply();
+    }
+    public static int getUnsyncedExits(Context ctx) { return ctx.getSharedPreferences("ABSR_V22", Context.MODE_PRIVATE).getInt("unsynced_exits", 0); }
+    public static int getBackupGuardLimit(Context ctx) { return ctx.getSharedPreferences("ABSR_V22", Context.MODE_PRIVATE).getInt("backup_guard_limit", 5); }
+    public static void resetUnsyncedExits(Context ctx) { ctx.getSharedPreferences("ABSR_V22", Context.MODE_PRIVATE).edit().putInt("unsynced_exits", 0).apply(); }
+
+    public static int getNextSerial(JSONArray profiles, JSONArray trash, String folder) {
+        int max = 0;
+        for (int i = 0; i < profiles.length(); i++) {
+            JSONObject o = profiles.optJSONObject(i);
+            if (o != null && folder.equals(o.optString("folder", "Twitter All Account"))) max = Math.max(max, o.optInt("serial", 0));
+        }
+        for (int i = 0; i < trash.length(); i++) {
+            JSONObject o = trash.optJSONObject(i);
+            if (o != null && folder.equals(o.optString("folder", "Twitter All Account"))) max = Math.max(max, o.optInt("serial", 0));
+        }
+        return max + 1;
+    }
+
+    public static JSONArray organizeFolder(JSONArray profiles, String folder, String prefix) {
+        List<JSONObject> inF = new ArrayList<>(), outF = new ArrayList<>();
+        for (int i = 0; i < profiles.length(); i++) {
+            JSONObject o = profiles.optJSONObject(i);
+            if (o == null) continue;
+            if ("All Profiles".equals(folder) || folder.equals(o.optString("folder", "Twitter All Account"))) inF.add(o);
+            else outF.add(o);
+        }
+        Collections.sort(inF, new Comparator<JSONObject>() {
+            @Override public int compare(JSONObject a, JSONObject b) {
+                boolean pa = a.optBoolean("pinned", false), pb = b.optBoolean("pinned", false);
+                if (pa != pb) return pa ? -1 : 1;
+                return Integer.compare(a.optInt("serial", 99999), b.optInt("serial", 99999));
+            }
+        });
+        for (int i = 0; i < inF.size(); i++) {
+            try { inF.get(i).put("serial", i + 1); if (!"All Profiles".equals(folder)) inF.get(i).put("name", prefix + (i + 1)); } catch (Exception ignored) {}
+        }
+        JSONArray res = new JSONArray();
+        for (JSONObject o : inF) res.put(o);
+        for (JSONObject o : outF) res.put(o);
+        return res;
+    }
+
+    public static File exportProfilesCsv(Context ctx, List<JSONObject> list) throws Exception {
+        File out = new File(AppPaths.getBackupDir(ctx), "AntiBSR_22_Sheets_" + System.currentTimeMillis() + ".csv");
+        StringBuilder sb = new StringBuilder("Name,Folder,Tag,Status,Username,Password,Email,DOB,AuthToken,Proxy,CookiesHeader,Notes\n");
+        for (JSONObject o : list) {
+            String tok = o.optString("auth_token", extractAuthTokenFromHeader(o.optString("cookies_header")));
+            sb.append(csvEsc(o.optString("name"))).append(",").append(csvEsc(o.optString("folder"))).append(",")
+              .append(csvEsc(o.optString("tag"))).append(",").append(csvEsc(o.optString("x_status"))).append(",")
+              .append(csvEsc(o.optString("x_user"))).append(",").append(csvEsc(o.optString("x_pass"))).append(",")
+              .append(csvEsc(o.optString("x_email"))).append(",").append(csvEsc(o.optString("dob"))).append(",")
+              .append(csvEsc(tok.isEmpty() ? "" : ("auth_token=" + tok + ";"))).append(",")
+              .append(csvEsc(o.optString("proxy"))).append(",")
+              .append(csvEsc(o.optString("cookies_header"))).append(",").append(csvEsc(o.optString("note"))).append("\n");
+        }
+        FileOutputStream fos = new FileOutputStream(out); fos.write(sb.toString().getBytes("UTF-8")); fos.close();
+        return out;
+    }
+
+    private static String csvEsc(String s) { return s == null ? "\"\"" : "\"" + s.replace("\"", "\"\"").replace("\n", " ") + "\""; }
+
+    public static String syncToFirebase(Context ctx, boolean upload) throws Exception {
+        SharedPreferences sp = ctx.getSharedPreferences("ABSR_V22", Context.MODE_PRIVATE);
+        String dbUrl = sp.getString("fb_url", "").trim();
+        String secret = sp.getString("fb_secret", "").trim();
+        String user = sp.getString("workspace_user", "rafi_admin").replaceAll("[^a-zA-Z0-9_]", "_");
+        if (dbUrl.isEmpty()) throw new Exception("আগে Settings থেকে Firebase URL সেট করো!");
+        if (dbUrl.endsWith("/")) dbUrl = dbUrl.substring(0, dbUrl.length() - 1);
+        String endpoint = dbUrl + "/antibsr_v22/" + user + "/profiles.json" + (secret.isEmpty() ? "" : "?auth=" + secret);
+
+        HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
+        conn.setConnectTimeout(10000); conn.setReadTimeout(10000);
+        if (upload) {
+            conn.setRequestMethod("PUT"); conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json");
+            byte[] data = loadProfiles(ctx).toString().getBytes("UTF-8");
+            OutputStream os = conn.getOutputStream(); os.write(data); os.close();
+            if (conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
+                resetUnsyncedExits(ctx);
+                return "Firebase ব্যাকআপ সফল ✅ (" + data.length + " bytes)";
+            }
+            throw new Exception("Firebase HTTP " + conn.getResponseCode());
+        } else {
+            conn.setRequestMethod("GET");
+            if (conn.getResponseCode() != 200) throw new Exception("Firebase Download Err");
+            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
+            StringBuilder sb = new StringBuilder(); String l;
+            while ((l = br.readLine()) != null) sb.append(l);
+            br.close();
+            String raw = sb.toString().trim();
+            if (raw.equals("null") || raw.isEmpty()) return "ক্লাউডে কোনো ডাটা নেই!";
+            JSONArray arr = new JSONArray(raw);
+            saveProfiles(ctx, arr);
+            return "Firebase থেকে " + arr.length() + "টি প্রোফাইল রিস্টোর হয়েছে ✅";
+        }
+    }
+
+    public static File createFullZipBackup(Context ctx) throws Exception {
+        File src = getInternalRoot(ctx);
+        File out = new File(AppPaths.getBackupDir(ctx), "AntiBSR_22_Backup_" + System.currentTimeMillis() + ".zip");
+        ZipOutputStream zos = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(out)));
+        zipRec(src, src, zos); zos.close(); resetUnsyncedExits(ctx);
+        return out;
+    }
+
+    private static void zipRec(File root, File cur, ZipOutputStream zos) throws Exception {
+        File[] list = cur.listFiles(); if (list == null) return;
+        for (File f : list) {
+            if (f.isDirectory()) zipRec(root, f, zos);
+            else {
+                zos.putNextEntry(new ZipEntry(root.toURI().relativize(f.toURI()).getPath()));
+                FileInputStream fis = new FileInputStream(f); byte[] buf = new byte[4096]; int n;
+                while ((n = fis.read(buf)) > 0) zos.write(buf, 0, n);
+                fis.close(); zos.closeEntry();
+            }
+        }
+    }
+
+    public static void restoreFullZip(Context ctx, java.io.InputStream is) throws Exception {
+        File dest = getInternalRoot(ctx);
+        ZipInputStream zis = new ZipInputStream(is); ZipEntry ze; byte[] buf = new byte[4096];
+        while ((ze = zis.getNextEntry()) != null) {
+            File out = new File(dest, ze.getName());
+            if (ze.isDirectory()) out.mkdirs();
+            else {
+                out.getParentFile().mkdirs();
+                FileOutputStream fos = new FileOutputStream(out); int n;
+                while ((n = zis.read(buf)) > 0) fos.write(buf, 0, n);
+                fos.close();
+            }
+            zis.closeEntry();
+        }
+        zis.close();
+    }
+}
+BK22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_PROFILESTORE_JAVA
+
+mkdir -p "$ROOT/app/src/main/java/com/rafi/antibsr22"
+cat << 'BK22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_STEALTHINJECTOR_JAVA' > "$ROOT/app/src/main/java/com/rafi/antibsr22/StealthInjector.java"
+package com.rafi.antibsr22;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONObject;
+
+public class StealthInjector {
+
+    // Generates either X-Safe Stealth JS (0-Masking) OR Full Masking JS (Hardware/Canvas/WebGL/WebRTC/Battery)
+    public static String buildStealthJs(Context ctx, JSONObject profile) {
+        SharedPreferences sp = ctx.getSharedPreferences("ABSR_V22", Context.MODE_PRIVATE);
+        boolean fullMask = sp.getBoolean("stealth_full_mask", false);
+        boolean blockWebrtc = sp.getBoolean("stealth_webrtc_off", true);
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("(function(){try{");
+        // Always hide navigator.webdriver cleanly
+        sb.append("Object.defineProperty(navigator,'webdriver',{get:()=>false,configurable:true});");
+
+        if (blockWebrtc) {
+            sb.append("if(window.RTCPeerConnection){window.RTCPeerConnection=function(){throw new Error('Blocked');};}");
+            sb.append("if(window.webkitRTCPeerConnection){window.webkitRTCPeerConnection=function(){throw new Error('Blocked');};}");
+        }
+
+        if (fullMask) {
+            String pid = profile != null ? profile.optString("id", "def") : "def";
+            int seed = Math.abs(pid.hashCode());
+            int[] coresList = {4, 6, 8};
+            int[] memList = {4, 6, 8};
+            String[] gpus = {
+                "Adreno (TM) 740", "Adreno (TM) 730", "Adreno (TM) 650",
+                "Mali-G715 MC7", "Mali-G610 MC6", "Mali-G78 MP14"
+            };
+            int cores = coresList[seed % coresList.length];
+            int mem = memList[(seed / 3) % memList.length];
+            String gpu = gpus[(seed / 7) % gpus.length];
+            int noise = (seed % 5) + 1;
+
+            sb.append("Object.defineProperty(navigator,'hardwareConcurrency',{get:()=>").append(cores).append(",configurable:true});");
+            sb.append("Object.defineProperty(navigator,'deviceMemory',{get:()=>").append(mem).append(",configurable:true});");
+            sb.append("if(navigator.getBattery){navigator.getBattery=()=>Promise.resolve({charging:true,chargingTime:0,dischargingTime:Infinity,level:0.89});}");
+
+            // Subtle deterministic per-profile Canvas noise
+            sb.append("const _toData=HTMLCanvasElement.prototype.toDataURL;");
+            sb.append("HTMLCanvasElement.prototype.toDataURL=function(){try{const c=this.getContext('2d');if(c){c.fillStyle='rgba(255,255,255,0.00").append(noise).append(")';c.fillRect(0,0,1,1);}}catch(e){}return _toData.apply(this,arguments);};");
+
+            // WebGL Vendor/Renderer mask
+            sb.append("const _gp=WebGLRenderingContext.prototype.getParameter;");
+            sb.append("WebGLRenderingContext.prototype.getParameter=function(p){if(p===37445)return 'Qualcomm';if(p===37446)return '").append(gpu).append("';return _gp.apply(this,arguments);};");
+        }
+
+        sb.append("}catch(e){}})();");
+        return sb.toString();
+    }
+}
+BK22_EOF_APP_SRC_MAIN_JAVA_COM_RAFI_ANTIBSR22_STEALTHINJECTOR_JAVA
+
+mkdir -p "$ROOT/app/src/main/res/drawable"
+cat << 'BK22_EOF_APP_SRC_MAIN_RES_DRAWABLE_IC_ANTIBSR22_XML' > "$ROOT/app/src/main/res/drawable/ic_antibsr22.xml"
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#051412" android:pathData="M0,0h108v108h-108z" />
+    <path android:fillColor="#00E676" android:pathData="M54,12 L88,30 L88,68 C88,83 72,94 54,98 C36,94 20,83 20,68 L20,30 Z" />
+    <path android:fillColor="#091F1C" android:pathData="M54,24 L77,36 L77,65 C77,75 66,83 54,86 C42,83 31,75 31,65 L31,36 Z" />
+    <path android:fillColor="#FACC15" android:pathData="M58,31 L38,57 L52,57 L48,79 L70,51 L55,51 Z" />
+</vector>
+BK22_EOF_APP_SRC_MAIN_RES_DRAWABLE_IC_ANTIBSR22_XML
+
+mkdir -p "$ROOT/app/src/main/res/values"
+cat << 'BK22_EOF_APP_SRC_MAIN_RES_VALUES_STYLES_XML' > "$ROOT/app/src/main/res/values/styles.xml"
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AntiBsr22Theme" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:statusBarColor">#051412</item>
+        <item name="android:navigationBarColor">#091F1C</item>
+    </style>
+</resources>
+BK22_EOF_APP_SRC_MAIN_RES_VALUES_STYLES_XML
+
+git add -A && git commit -m "Restore Anti BSR 2.2 Master Backup" || true && git push -u origin main --force

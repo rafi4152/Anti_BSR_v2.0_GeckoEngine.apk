@@ -156,7 +156,7 @@ public class BrowserActivity extends Activity {
         super.onCreate(null);
         sp = getSharedPreferences("ABSR_V22", MODE_PRIVATE);
         forceDarkLocal = sp.getBoolean("global_force_dark", false);
-        adBlockLocal = sp.getBoolean("global_adblock", true);
+        adBlockLocal = sp.getBoolean("global_adblock", false);
         try {
             String raw = getIntent().getStringExtra("profile_json");
             profile = (raw != null && !raw.isEmpty()) ? new JSONObject(raw) : new JSONObject().put("id", "def").put("name", "X-22-#1");
@@ -356,7 +356,7 @@ public class BrowserActivity extends Activity {
                         if (low.contains(ad)) return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
                     }
                 }
-                if ((low.contains(".mp4") || low.contains(".webm") || low.contains("video.twimg.com")) && !low.contains(".m4s") && !low.contains("init.mp4")) {
+                if (low.contains(".mp4") && !low.contains(".m4s") && !low.contains(".m3u8") && !low.contains(".ts") && !low.contains("init.mp4") && !low.contains("mp4a") && !low.contains("byterange") && (!low.contains("video.twimg.com") || low.contains("/vid/") || low.contains("tweet_video"))) {
                     if (!sniffedMp4.contains(raw)) {
                         sniffedMp4.add(0, raw);
                         if (sniffedMp4.size() > 20) sniffedMp4.remove(sniffedMp4.size() - 1);
@@ -369,6 +369,7 @@ public class BrowserActivity extends Activity {
                 int i = tabs.indexOf(view);
                 if (i >= 0) tabUrls.set(i, u);
                 if (i == activeIdx) { etUrl.setText(u); progressBar.setProgress(20); }
+                view.evaluateJavascript(StealthInjector.buildStealthJs(getApplicationContext(), profile), null);
             }
             @Override public void onPageFinished(WebView view, String u) {
                 if (tabs.indexOf(view) == activeIdx) progressBar.setProgress(0);
@@ -432,8 +433,15 @@ public class BrowserActivity extends Activity {
             String dock = loadAssetDockJs();
             if (!dock.isEmpty()) wv.evaluateJavascript(dock, null);
         }
-        String globalJs = sp.getString("global_auto_script", "").trim();
-        if (!globalJs.isEmpty()) wv.evaluateJavascript("try{" + globalJs + "}catch(e){}", null);
+        try {
+            JSONArray gs = ProfileStore.loadGlobalScripts(getApplicationContext());
+            for (int i = 0; i < gs.length(); i++) {
+                JSONObject sc = gs.optJSONObject(i);
+                if (sc != null && sc.optBoolean("enabled", true) && !sc.optString("code").trim().isEmpty()) {
+                    wv.evaluateJavascript("try{" + sc.optString("code") + "}catch(e){}", null);
+                }
+            }
+        } catch (Exception ignored) {}
 
         String hotPatch = AppPaths.readHotPatchCode(getApplicationContext()).trim();
         if (hotPatch.length() > 20) wv.evaluateJavascript("try{" + hotPatch + "}catch(e){}", null);
@@ -557,7 +565,14 @@ public class BrowserActivity extends Activity {
             menuCard(adBlockLocal ? "🛡️ AdBlock: ON" : "🛡️ AdBlock: OFF", "#0D9488", "#115E59", v -> { adBlockLocal = !adBlockLocal; wv.reload(); dlg.dismiss(); })
         ));
         lay.addView(menuRow(
-            menuCard("🧹 Wipe Profile", "#EA580C", "#9A3412", v -> { CookieVaultEngine.wipeGlobalWebViewState(); wv.clearCache(true); wv.loadUrl("https://x.com"); dlg.dismiss(); }),
+            menuCard("🧹 Wipe Profile", "#EA580C", "#9A3412", v -> { CookieVaultEngine.wipeGlobalWebViewState(); wv.clearCache(true);
+                try {
+                    String nUa = ProfileStore.generateRandomChromeUA();
+                    profile.put("ua", nUa); ProfileStore.updateProfileById(this, profile.optString("id"), "ua", nUa, null);
+                    wv.getSettings().setUserAgentString(nUa);
+                } catch (Exception ignored) {}
+                Toast.makeText(this, "🧹 Deep Wiped + Fresh Chrome UA ✅", Toast.LENGTH_LONG).show();
+                wv.loadUrl("https://x.com"); dlg.dismiss(); }),
             menuCard("✕ Close Menu", "#334155", "#1E293B", v -> dlg.dismiss())
         ));
 
@@ -838,6 +853,15 @@ public class BrowserActivity extends Activity {
                 if (pw != null && !pw.isEmpty()) { profile.put("x_pass", pw); upd.put("x_pass", pw); }
                 ProfileStore.updateProfileFields(getApplicationContext(), profile.optString("id"), upd);
             } catch (Exception ignored) {}
+        }
+        @JavascriptInterface public String getAiConfig() {
+            try {
+                return new JSONObject()
+                    .put("provider", sp.getString("ai_provider", "gemini"))
+                    .put("key", sp.getString("ai_key", ""))
+                    .put("model", sp.getString("ai_model", "gemini-2.0-flash"))
+                    .put("url", sp.getString("ai_url", "")).toString();
+            } catch (Exception e) { return "{}"; }
         }
         @JavascriptInterface public String getSniffedVideos() {
             JSONArray a = new JSONArray();
